@@ -201,11 +201,33 @@ static void check_preferences(const char *directory) {
     CHECK(!close(master));
 }
 
+static void check_rejection(void) {
+    rv1126b_gimbal_dialogue(true, RV1126B_GIMBAL_THINKING);
+    uint8_t id = expect_run(1, 120, 0);
+    uint8_t rejected[14] = {3, 0xea, 9, id, 1, 2};
+    reply(rejected, sizeof rejected);
+    CHECK(command(now_ms() + 1800) == 0x6b);
+    position(0);
+    /* The old RUN can no longer leave center after its deadline. */
+    while (readable(now_ms() + 250)) {
+        CHECK(command(now_ms() + 500) == 0x6b);
+        position(0);
+    }
+    wait_status(true, false, true);
+    rv1126b_gimbal_dialogue(true, RV1126B_GIMBAL_THINKING);
+    CHECK(!readable(now_ms() + 150));
+    rv1126b_gimbal_dialogue(false, RV1126B_GIMBAL_NEUTRAL);
+    CHECK(command(now_ms() + 1000) == 0x6b);
+    position(0);
+    wait_status(true, false, true);
+}
+
 int main(void) {
     char directory[] = "/tmp/mybot-gimbal-XXXXXX";
     CHECK(mkdtemp(directory));
     start(directory);
     check_dialogue();
+    check_rejection();
     check_preferences(directory);
     char path[128];
     CHECK(snprintf(path, sizeof(path), "%s/gimbal.settings", directory) > 0);

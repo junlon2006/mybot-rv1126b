@@ -19,6 +19,7 @@ typedef struct {
     bool demo;
     bool wifi_provisioning;
     const char *wifi_interface;
+    const char *gimbal_uart;
     unsigned int time_sync_timeout;
     const char *time_sync_helper;
 } rv1126b_app_config_t;

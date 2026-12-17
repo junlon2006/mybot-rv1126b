@@ -47,7 +47,7 @@ typedef struct {
     request_t last;
     uint8_t sequence;
     int16_t pan, pitch;
-    bool online, homing, ready, need_move, opening, need_home_move;
+    bool online, homing, ready, need_move, opening, need_home_move, phase_failed;
     bool power_sent, power_wait, power_target, last_tx_power;
     uint64_t query_deadline, next_probe, run_deadline, nod_at, next_tx;
     uint64_t power_deadline, next_power, power_expiry, shutdown_deadline;
@@ -75,7 +75,7 @@ static void apply(worker_t *w, request_t r, uint64_t now) {
     bool motion = r.settings.motion_enabled;
     if (r.stopping && !old.stopping) {
         w->shutdown_deadline = now + SHUTDOWN_MS;
-        if (motion && w->online)
+        if ((motion || old.settings.motion_enabled || w->run.id) && w->online)
             home(w);
         w->next_power = 0;
         return;
@@ -85,10 +85,12 @@ static void apply(worker_t *w, request_t r, uint64_t now) {
     if (r.settings.charge_enabled != old.settings.charge_enabled)
         w->next_power = 0;
     if (motion != old.settings.motion_enabled || (motion && old.session != r.session)) {
+        w->phase_failed = false;
         home(w);
         if (!motion && !w->online)
             w->homing = false;
     } else if (motion && r.active && (!old.active || old.phase != r.phase)) {
+        w->phase_failed = false;
         w->opening = !old.active && w->ready && r.phase == RV1126B_GIMBAL_NEUTRAL;
         w->need_move = true;
         w->nod_at = now + NOD_MS;
@@ -145,6 +147,7 @@ static void receive_reply(worker_t *w, const eb521_reply_t *reply, uint64_t now)
     w->run.id = 0;
     if (reply->state != EB521_DONE) {
         fprintf(stderr, "Gimbal: RUN failed (state=%u reason=%u)\n", reply->state, reply->reason);
+        w->phase_failed = true;
         home(w);
         w->next_probe = now + 1000;
         return;
@@ -189,8 +192,10 @@ static int schedule(worker_t *w, uint64_t now) {
         w->power_wait = false;
     if (now >= w->power_expiry)
         w->power_sent = false;
-    if (w->run.id && now >= w->run_deadline)
+    if (w->run.id && now >= w->run_deadline) {
+        w->phase_failed = true;
         home(w);
+    }
     if (w->query_deadline && now >= w->query_deadline) {
         w->online = w->ready = false;
         w->query_deadline = 0;
@@ -219,7 +224,7 @@ static int schedule(worker_t *w, uint64_t now) {
         return 0;
     if (w->need_home_move)
         return move(w, EB521_HOME, now);
-    if (w->ready && w->last.active && !w->last.stopping) {
+    if (w->ready && w->last.active && !w->last.stopping && !w->phase_failed) {
         rv1126b_gimbal_phase_t phase = w->last.phase;
         if (w->opening)
             return move(w, EB521_OPENING, now);

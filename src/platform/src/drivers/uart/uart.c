@@ -11,8 +11,67 @@
 #include <sys/ioctl.h>
 #include <time.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <dirent.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+
+/* flock only covers cooperating programs. Check existing users before
+ * changing line settings on the board's general-purpose UARTs. */
+static int in_use(const char *path) {
+    const char *name = strrchr(path, '/');
+    if (!name || strncmp(name, "/ttyS", 5))
+        return 0;
+    FILE *consoles = fopen("/proc/consoles", "r");
+    if (!consoles)
+        return 1;
+    char line[256], device[64];
+    int busy = 0;
+    while (fgets(line, sizeof line, consoles))
+        if (sscanf(line, "%63s", device) == 1 && !strcmp(device, name + 1))
+            busy = 1;
+    fclose(consoles);
+    struct stat uart;
+    if (busy || stat(path, &uart) || !S_ISCHR(uart.st_mode))
+        return 1;
+    DIR *processes = opendir("/proc");
+    if (!processes)
+        return 1;
+    struct dirent *process;
+    while (!busy && (process = readdir(processes))) {
+        size_t length = strspn(process->d_name, "0123456789");
+        if (!length || length > 10 || process->d_name[length])
+            continue;
+        char directory[32];
+        snprintf(directory, sizeof directory, "/proc/%.10s/fd", process->d_name);
+        DIR *fds = opendir(directory);
+        if (!fds)
+            continue;
+        struct dirent *entry;
+        while ((entry = readdir(fds))) {
+            struct stat file;
+            if (entry->d_name[0] != '.' && !fstatat(dirfd(fds), entry->d_name, &file, 0) &&
+                S_ISCHR(file.st_mode) && file.st_rdev == uart.st_rdev) {
+                busy = 1;
+                break;
+            }
+        }
+        closedir(fds);
+    }
+    closedir(processes);
+    return busy;
+}
+#endif
 
 int rv_uart_open(rv_uart_t *port, const char *path) {
+#ifdef __linux__
+    if (in_use(path)) {
+        port->fd = -1;
+        errno = EBUSY;
+        return -1;
+    }
+#endif
     port->fd = open(path, O_NOCTTY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW | O_RDWR);
     if (port->fd < 0)
         return -1;

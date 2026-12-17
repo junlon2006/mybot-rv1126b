@@ -43,6 +43,7 @@ static void usage(const char *program) {
         "  --playback-device PCM    default: botstation_playback\n"
         "  --interface IF           network interface filter (default: routed IPv4)\n"
         "  --wifi-interface IF      Wi-Fi station interface (default: auto)\n"
+        "  --gimbal-uart DEVICE     auto (default), /dev/ttyS6, /dev/ttyS7 or none\n"
         "  --no-wifi-provisioning   monitor existing networking without AP setup\n"
         "  --time-sync-timeout N    clock readiness timeout, 1..300 seconds (default: 30)\n"
         "  --time-sync-helper PATH optional absolute one-shot helper; default: system service\n"
@@ -57,7 +58,7 @@ static void usage(const char *program) {
         "  --help / --version       no hardware access or file creation\n"
         "Environment: RV1126B_SERVER, RV1126B_DEVICE_ID, RV1126B_INTERFACE,\n"
         "RV1126B_INPUT_DEVICE, RV1126B_TOUCH_DEVICE, MYBOT_KV_STORE_DIR,\n"
-        "RV1126B_WIFI_INTERFACE, MYBOT_ASSETS_DIR, MYBOT_LOCALE,\n"
+        "RV1126B_WIFI_INTERFACE, RV1126B_GIMBAL_UART, MYBOT_ASSETS_DIR, MYBOT_LOCALE,\n"
         "RV1126B_TIME_SYNC_TIMEOUT, RV1126B_TIME_SYNC_HELPER;\n"
         "stdin s/q/p/u/d/e then Enter; open Settings > Wi-Fi setup for manual provisioning.\n",
         program, default_server());
@@ -89,6 +90,7 @@ int rv1126b_app_config_parse(int argc, char **argv, rv1126b_app_config_t *out) {
     bool demo = false;
     bool wifi_provisioning = true;
     const char *wifi_interface = environment("RV1126B_WIFI_INTERFACE", "");
+    const char *gimbal_uart = environment("RV1126B_GIMBAL_UART", "auto");
     const char *time_timeout_text = environment("RV1126B_TIME_SYNC_TIMEOUT", "30");
     const char *time_helper = environment("RV1126B_TIME_SYNC_HELPER", "");
     enum {
@@ -99,6 +101,7 @@ int rv1126b_app_config_parse(int argc, char **argv, rv1126b_app_config_t *out) {
         OPT_PLAYBACK,
         OPT_INTERFACE,
         OPT_WIFI_INTERFACE,
+        OPT_GIMBAL_UART,
         OPT_NO_WIFI_PROVISION,
         OPT_TIME_TIMEOUT,
         OPT_TIME_HELPER,
@@ -121,6 +124,7 @@ int rv1126b_app_config_parse(int argc, char **argv, rv1126b_app_config_t *out) {
         {"playback-device", required_argument, NULL, OPT_PLAYBACK},
         {"interface", required_argument, NULL, OPT_INTERFACE},
         {"wifi-interface", required_argument, NULL, OPT_WIFI_INTERFACE},
+        {"gimbal-uart", required_argument, NULL, OPT_GIMBAL_UART},
         {"no-wifi-provisioning", no_argument, NULL, OPT_NO_WIFI_PROVISION},
         {"time-sync-timeout", required_argument, NULL, OPT_TIME_TIMEOUT},
         {"time-sync-helper", required_argument, NULL, OPT_TIME_HELPER},
@@ -158,6 +162,9 @@ int rv1126b_app_config_parse(int argc, char **argv, rv1126b_app_config_t *out) {
             break;
         case OPT_WIFI_INTERFACE:
             wifi_interface = optarg;
+            break;
+        case OPT_GIMBAL_UART:
+            gimbal_uart = optarg;
             break;
         case OPT_NO_WIFI_PROVISION:
             wifi_provisioning = false;
@@ -208,6 +215,10 @@ int rv1126b_app_config_parse(int argc, char **argv, rv1126b_app_config_t *out) {
     }
     if (optind != argc || (demo && !platform.enable_ui))
         goto invalid;
+    if (strcmp(gimbal_uart, "auto") && strcmp(gimbal_uart, "none") &&
+        strcmp(gimbal_uart, RV1126B_BOARD_GIMBAL_FIRST) &&
+        strcmp(gimbal_uart, RV1126B_BOARD_GIMBAL_SECOND))
+        goto invalid;
     unsigned int time_timeout;
     if (unsigned_value(time_timeout_text, 300, &time_timeout) < 0 || time_timeout == 0 ||
         (time_helper[0] && time_helper[0] != '/') || strlen(time_helper) >= PATH_MAX ||
@@ -233,6 +244,7 @@ int rv1126b_app_config_parse(int argc, char **argv, rv1126b_app_config_t *out) {
         .demo = demo,
         .wifi_provisioning = wifi_provisioning,
         .wifi_interface = wifi_interface,
+        .gimbal_uart = gimbal_uart,
         .time_sync_timeout = time_timeout,
         .time_sync_helper = time_helper,
     };

@@ -6,6 +6,7 @@
 #include "mybot_platform/display.h"
 #include "mybot_platform/factory_reset.h"
 #include "mybot_platform/controls.h"
+#include "mybot_platform/gimbal.h"
 #include "mybot_platform/power.h"
 #include "mybot_platform/supervisor.h"
 #include "mybot_platform/wifi.h"
@@ -51,6 +52,7 @@ static uint64_t monotonic_ms(void) {
 }
 
 static void stop_sdk(void) {
+    rv1126b_gimbal_dialogue(false, RV1126B_GIMBAL_NEUTRAL);
     mybot_stop();
     if (mybot_get_state() != MYBOT_STATE_STOPPED) {
         fprintf(stderr, "SDK shutdown incomplete; retrying cleanup\n");
@@ -112,6 +114,50 @@ static bool within_deadline(const controller_run_t *run) {
     return !*run->exit_requested && monotonic_ms() < run->deadline;
 }
 
+/* Consume explicit choices, not toggles. A delayed press cannot invert a newer setting. */
+static bool update_settings(controller_run_t *run, const rv1126b_wifi_status_t *wifi) {
+    rv1126b_gimbal_status_t gimbal = rv1126b_gimbal_status();
+    mybot_setting_action_t action = rv1126b_key_setting_action();
+    bool motion = gimbal.motion_enabled, charge = gimbal.charge_enabled;
+    const bool cancellable = !run->sdk_needs_stop && !run->setup_pending && wifi->can_cancel;
+    switch (action) {
+    case MYBOT_SETTING_ENABLE_MOTION:
+    case MYBOT_SETTING_DISABLE_MOTION:
+        motion = action == MYBOT_SETTING_ENABLE_MOTION;
+        break;
+    case MYBOT_SETTING_ENABLE_CHARGE:
+    case MYBOT_SETTING_DISABLE_CHARGE:
+        charge = action == MYBOT_SETTING_ENABLE_CHARGE;
+        break;
+    case MYBOT_SETTING_CANCEL_WIFI:
+        if (cancellable && rv1126b_wifi_cancel_provisioning())
+            return true;
+        break;
+    case MYBOT_SETTING_NONE:
+    case MYBOT_SETTING_RETRY_SAVE:
+        break;
+    }
+    if (motion != gimbal.motion_enabled || charge != gimbal.charge_enabled ||
+        (action == MYBOT_SETTING_RETRY_SAVE && gimbal.save_failed)) {
+        (void)rv1126b_gimbal_configure(motion, charge);
+        gimbal = rv1126b_gimbal_status();
+    }
+    const mybot_settings_status_t status = {
+        .motion_available = gimbal.available,
+        .charge_available = gimbal.available,
+        .motion_enabled = gimbal.motion_enabled,
+        .charge_enabled = gimbal.charge_enabled,
+        .pending = gimbal.pending,
+        .save_failed = gimbal.save_failed,
+        .wifi_disabled = !run->options->wifi_provisioning,
+        .wifi_busy = wifi->ap_active || wifi->can_cancel || wifi->state == RV1126B_WIFI_VERIFYING,
+        .wifi_cancellable = cancellable,
+        .wifi_retry = wifi->state == RV1126B_WIFI_ERROR && !wifi->ap_active,
+    };
+    rv1126b_input_settings_status(&status);
+    return false;
+}
+
 static session_result_t wait_for_startup(controller_run_t *run, bool require_provisioning) {
     const mybot_lcd_content_t waiting = {MYBOT_LCD_SCREEN_WIFI_PROVISIONING, {0}, 0};
     rv1126b_ui_set_state(MYBOT_STATE_WIFI_PROVISIONING);
@@ -145,6 +191,12 @@ static session_result_t wait_for_startup(controller_run_t *run, bool require_pro
         }
         rv1126b_wifi_status_t status = {0};
         rv1126b_wifi_status(&status);
+        if (update_settings(run, &status)) {
+            rv1126b_prompt_stop();
+            prompt_announced = false;
+            require_provisioning = false;
+            continue;
+        }
         if (status.ap_active && !prompt_announced) {
             prompt_announced = true;
             if (rv1126b_prompt_start(getenv("MYBOT_ASSETS_DIR"), getenv("MYBOT_LOCALE")) < 0)
@@ -260,6 +312,7 @@ static session_result_t run_session(controller_run_t *run, const mybot_config_t 
         }
         rv1126b_wifi_status_t network_status = {0};
         rv1126b_wifi_status(&network_status);
+        (void)update_settings(run, &network_status);
         if (run->options->wifi_provisioning &&
             network_status.state == RV1126B_WIFI_RECOVERY_REQUIRED) {
             recover_network = true;
@@ -387,6 +440,8 @@ int rv1126b_controller_run(const rv1126b_app_config_t *settings, const mybot_con
         failed = 1;
         goto cleanup;
     }
+    if (rv1126b_gimbal_start(options.gimbal_uart, getenv("MYBOT_KV_STORE_DIR")) < 0)
+        fprintf(stderr, "Gimbal unavailable, continuing without motion or power requests\n");
     const rv1126b_wifi_config_t wifi = {
         .force_ap = setup_pending != 0,
         .enabled = options.wifi_provisioning,
@@ -425,6 +480,8 @@ cleanup:
     rv1126b_prompt_stop();
     if (run.sdk_needs_stop)
         stop_sdk();
+    if (!demo)
+        rv1126b_gimbal_stop();
     rv1126b_time_sync_destroy(run.time_sync);
     if (wifi_started)
         rv1126b_wifi_stop();

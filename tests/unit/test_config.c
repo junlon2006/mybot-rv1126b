@@ -7,6 +7,7 @@
 
 int main(void) {
     CHECK(unsetenv("RV1126B_SERVER") == 0);
+    CHECK(unsetenv("RV1126B_GIMBAL_UART") == 0);
     CHECK(unsetenv("MYBOT_LOCALE") == 0);
     CHECK(unsetenv("RV1126B_INPUT_DEVICE") == 0);
     CHECK(unsetenv("RV1126B_TIME_SYNC_TIMEOUT") == 0);
@@ -18,6 +19,16 @@ int main(void) {
     const char *expected_server =
         english ? "https://botstation.agora.io/api" : "https://botstation.shengwang.cn/api";
     CHECK(!strcmp(config.server, expected_server));
+    CHECK(!strcmp(config.gimbal_uart, "auto"));
+    CHECK(setenv("RV1126B_GIMBAL_UART", "/dev/ttyS7", 1) == 0);
+    CHECK(rv1126b_app_config_parse(1, defaults, &config) == 0);
+    CHECK(!strcmp(config.gimbal_uart, "/dev/ttyS7"));
+    char *disable[] = {"mybot", "--gimbal-uart", "none", NULL};
+    CHECK(rv1126b_app_config_parse(3, disable, &config) == 0 &&
+          !strcmp(config.gimbal_uart, "none"));
+    char *bluetooth[] = {"mybot", "--gimbal-uart", "/dev/ttyS2", NULL};
+    CHECK(rv1126b_app_config_parse(3, bluetooth, &config) < 0);
+    CHECK(unsetenv("RV1126B_GIMBAL_UART") == 0);
     /* Prompt locale overrides do not move an existing build to another service. */
     CHECK(setenv("MYBOT_LOCALE", english ? "zh-CN" : "en-US", 1) == 0);
     CHECK(rv1126b_app_config_parse(1, defaults, &config) == 0);

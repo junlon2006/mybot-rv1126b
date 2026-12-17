@@ -81,7 +81,7 @@ add_library(mybot_platform STATIC src/platform.c src/drivers/audio/alsa_audio.c
 target_include_directories(mybot_platform PUBLIC include PRIVATE src/internal
     "${RV1126B_BOARD_INCLUDE}" "${RV1126B_ALSA_INCLUDE}")
 target_compile_options(mybot_platform PRIVATE -Wall -Wextra -Werror)
-target_link_libraries(mybot_platform PUBLIC mybot::sdk mybot_linux_display
+target_link_libraries(mybot_platform PUBLIC mybot::sdk mybot_linux_display mybot_gimbal
     PRIVATE mybot_linux_services mybot_wifi mybot_volume mybot_prompt mybot_time_sync mybot_power mybot_network_route "${RV1126B_ALSA_LIBRARY}" Threads::Threads)
 if(MYBOT_ENABLE_VIDEO)
     find_path(RV1126B_MPP_INCLUDE rk_mpi.h PATH_SUFFIXES rockchip REQUIRED)

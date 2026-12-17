@@ -34,6 +34,7 @@ typedef enum {
     NORMAL,
     MANUAL,
     MANUAL_RETRY,
+    MANUAL_CANCEL,
     RECOVERY,
     CLOCK_FAILURE,
     CLOCK_LATE,
@@ -85,12 +86,61 @@ typedef struct {
     unsigned int events[128], count, starts, stops, wifi_requests, recoveries;
     unsigned int active_checks, ap_polls, clock_failed, wifi_failed, prompts, status_calls;
     bool reset_rejected;
+    bool cancelled, allow_cancel;
+    rv1126b_gimbal_status_t gimbal;
     bool sdk_active, prompt_active, manual_sent, retry_sent, error_seen, ap_seen, power_sent;
     rv1126b_app_state_t last_status;
     unsigned int statuses[RV1126B_APP_STATE_COUNT];
 } fixture_t;
 
 static fixture_t fixture;
+
+int rv1126b_gimbal_start(const char *device, const char *directory) {
+    CHECK(!strcmp(device, "auto") && !strcmp(directory, "/fixture/storage"));
+    fixture.gimbal = (rv1126b_gimbal_status_t){.available = true, .motion_enabled = true};
+    return 0;
+}
+
+void rv1126b_gimbal_stop(void) {
+    CHECK(!fixture.sdk_active);
+    fixture.gimbal.available = false;
+}
+
+rv1126b_gimbal_status_t rv1126b_gimbal_status(void) {
+    return fixture.gimbal;
+}
+
+void rv1126b_gimbal_dialogue(bool active, rv1126b_gimbal_phase_t phase) {
+    CHECK(!active && phase == RV1126B_GIMBAL_NEUTRAL);
+}
+
+int rv1126b_gimbal_configure(bool motion, bool charge) {
+    CHECK(fixture.gimbal.available);
+    fixture.gimbal.motion_enabled = motion;
+    fixture.gimbal.charge_enabled = charge;
+    return 0;
+}
+
+void rv1126b_input_settings_status(const mybot_settings_status_t *status) {
+    CHECK(status->motion_available && status->charge_available);
+    CHECK(status->motion_enabled == fixture.gimbal.motion_enabled);
+    CHECK(status->charge_enabled == fixture.gimbal.charge_enabled);
+    fixture.allow_cancel = status->wifi_cancellable;
+}
+
+mybot_setting_action_t rv1126b_key_setting_action(void) {
+    if (fixture.scenario == MANUAL_CANCEL && fixture.allow_cancel && !fixture.cancelled)
+        return MYBOT_SETTING_CANCEL_WIFI;
+    if (fixture.scenario == NORMAL)
+        return fixture.sdk_active ? MYBOT_SETTING_ENABLE_CHARGE : MYBOT_SETTING_DISABLE_MOTION;
+    return MYBOT_SETTING_NONE;
+}
+
+bool rv1126b_wifi_cancel_provisioning(void) {
+    CHECK(!fixture.sdk_active && fixture.allow_cancel && fixture.scenario == MANUAL_CANCEL);
+    fixture.cancelled = true;
+    return true;
+}
 
 struct rv1126b_time_sync {
     int unused;
@@ -243,8 +293,9 @@ int rv1126b_key_exit_requested(void) {
 }
 
 int rv1126b_key_wifi_requested(void) {
-    if ((fixture.scenario == MANUAL || fixture.scenario == MANUAL_RETRY) && fixture.sdk_active &&
-        fixture.starts == 1 && !fixture.manual_sent) {
+    if ((fixture.scenario == MANUAL || fixture.scenario == MANUAL_RETRY ||
+         fixture.scenario == MANUAL_CANCEL) &&
+        fixture.sdk_active && fixture.starts == 1 && !fixture.manual_sent) {
         fixture.manual_sent = true;
         return 1;
     }
@@ -340,7 +391,9 @@ void rv1126b_wifi_status(rv1126b_wifi_status_t *status) {
         status->state = RV1126B_WIFI_RECOVERY_REQUIRED;
     else if (fixture.scenario == MANUAL_RETRY && fixture.wifi_requests == 1)
         status->state = RV1126B_WIFI_ERROR;
-    else if (fixture.wifi_requests && !fixture.sdk_active && fixture.ap_polls++ == 0) {
+    else if (fixture.wifi_requests && !fixture.sdk_active &&
+             (fixture.scenario == MANUAL_CANCEL ? !fixture.cancelled : fixture.ap_polls++ == 0)) {
+        status->can_cancel = fixture.scenario == MANUAL_CANCEL;
         status->state = RV1126B_WIFI_AP_READY;
         status->ap_active = true;
         strcpy(status->ssid, "fixture-ap");
@@ -409,6 +462,7 @@ static void run(scenario_t scenario, int expected) {
         .demo = scenario == DEMO,
         .wifi_provisioning = true,
         .wifi_interface = "fixture0",
+        .gimbal_uart = "auto",
         .time_sync_timeout = 30,
     };
     const mybot_config_t sdk = {0};
@@ -422,12 +476,15 @@ static void run(scenario_t scenario, int expected) {
     if (fixture.stops && position(WIFI_STOP) >= 0)
         CHECK(position(SDK_STOP) < position(WIFI_STOP));
     if (scenario == NORMAL) {
+        CHECK(!fixture.gimbal.available && !fixture.gimbal.motion_enabled &&
+              fixture.gimbal.charge_enabled);
         CHECK(fixture.starts == 1 && fixture.stops == 1);
         CHECK(position(UI_START) < position(INPUT_START) &&
               position(INPUT_START) < position(WIFI_START));
         CHECK(position(WIFI_START) < position(SDK_START));
         CHECK(fixture.statuses[RV1126B_APP_READY]);
-    } else if (scenario == MANUAL || scenario == MANUAL_RETRY) {
+    } else if (scenario == MANUAL || scenario == MANUAL_RETRY || scenario == MANUAL_CANCEL) {
+        CHECK(fixture.cancelled == (scenario == MANUAL_CANCEL));
         CHECK(fixture.starts == 2 && fixture.stops == 2 && fixture.ap_seen && fixture.prompts == 1);
         CHECK(position(SDK_STOP) < position(AP_REQUEST));
         CHECK(fixture.statuses[RV1126B_APP_AP]);
