@@ -15,6 +15,7 @@
 | `--playback-device PCM` | `RV1126B_PLAYBACK_DEVICE` | `botstation_playback` |
 | `--interface IF` | `RV1126B_INTERFACE` | 空；SDK 网络监测/路由过滤，不指定 Wi-Fi 配网接口 |
 | `--wifi-interface IF` | `RV1126B_WIFI_INTERFACE` | 直接运行默认为空，自动发现 nl80211 接口。受监督部署默认使用板载 `wlan0` |
+| `--gimbal-uart DEVICE` | `RV1126B_GIMBAL_UART` | 默认 `auto`，只在 UART6/7 查询 EB521。可固定为 `/dev/ttyS6`、`/dev/ttyS7`，或用 `none` 禁用串口服务 |
 | `--no-wifi-provisioning` | 无 | 仅监测既有网络，禁用自动/手动 AP 配网 |
 | `--time-sync-timeout SECONDS` | `RV1126B_TIME_SYNC_TIMEOUT` | 30；联网且退出 AP 后等待时间合理性的秒数，范围 1–300 |
 | `--time-sync-helper PATH` | `RV1126B_TIME_SYNC_HELPER` | 空；默认只等待 OS 校时，显式指定绝对可执行路径才允许启动前台 helper |

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 — 2026-12-17
+
+- The optional EB521 gimbal follows conversation phases and returns to center after a call. Servo motion defaults to on. Power requests require an explicit opt-in.
+- Settings saves both preferences, and factory reset restores their defaults. Manual Wi-Fi setup now asks for confirmation and supports cancellation before submission and retry after failure.
+
 ## 1.0.0 — 2026-11-20
 
 First stable release for the Rockchip RV1126B TEST2 RK805B V10.

@@ -8,7 +8,7 @@ This document describes the inputs actually used by this project. The machine-re
 | AOSL | [AgoraIO-Community/aosl](https://github.com/AgoraIO-Community/aosl), recorded commit `84e086084ebcd0ae2455a0ce5721950c5fe2e656` | `vendor/aosl/`; independent fixed snapshot of common implementation and Linux HAL |
 | LVGL 9.5.0 production subset | [lvgl/lvgl](https://github.com/lvgl/lvgl), `85aa60d18b3d5e5588d7b247abf90198f07c8a63` | `vendor/lvgl/`; correctly typed mask callback wrappers; Linux allocator/config outside snapshot |
 | Terminal font | DejaVu Sans Mono Bold from Matplotlib 3.8.2 | `src/ui/fonts/generated/pixel_fonts.c`; 18/20 px renamed subsets; fixed source hash in fonts manifest |
-| Chinese UI font | Source Han Sans SC Normal, pinned input hash | `src/ui/fonts/generated/lvgl_fonts.c`; 40 px subset |
+| Chinese UI font | Source Han Sans SC Normal, pinned input hash | `src/ui/fonts/generated/lvgl_fonts.c`; 28/40 px subsets |
 | Pair-code font | Montserrat Medium, pinned input hash | `src/ui/fonts/generated/pair_font.c`; 64 px subset |
 | Agora RTSA 1.10.1 | Official AArch64 Linux GNU release archive, pinned by SHA256 | `vendor/rtsa/`; complete unmodified package, [provenance and configuration](docs/dependencies/RTSA_SOURCE.txt) |
 

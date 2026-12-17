@@ -46,7 +46,7 @@ LANGUAGES = {
         'footer': '操作步骤 / ',
         'contents': '操作路线与目录',
         'route': ('首次安装按 01–12 节执行；已部署设备的日常操作从 09 节开始。'
-                  '升级和回退见 18 节，故障排查见 20–21 节。'),
+                  '舵机与供电见 14 节，升级和回退见 19 节，故障排查见 21–22 节。'),
         'navigation': '点击目录可跳转；代码块保留可选取文本。每步先核对执行位置和预期结果。',
         'title': 'MyBot RV1126B 设备操作手册',
         'subject': '构建、部署、配网、绑定、使用与维护',
@@ -66,7 +66,7 @@ LANGUAGES = {
         'footer': 'Operating steps / ',
         'contents': 'Reading route and contents',
         'route': ('For a first installation, follow sections 01–12. Daily use starts at 09. '
-                  'See 18 for updates and rollback, and 20–21 for troubleshooting.'),
+                  'See 14 for servos and power, 19 for updates and rollback, and 21–22 for troubleshooting.'),
         'navigation': ('Click a heading to jump to its page. Commands are selectable text. '
                        'Check where each step runs and its expected result.'),
         'title': 'MyBot RV1126B Device Operations Manual',
@@ -185,7 +185,7 @@ def markdown_table(lines, sheet, title):
         raise ValueError('Inconsistent table columns in ' + title)
     data = [[Paragraph(inline(cell), sheet['table-head'] if index == 0 else sheet['cell'])
              for cell in row] for index, row in enumerate(rows)]
-    fraction = 0.58 if title.startswith('19 ') else 0.37
+    fraction = 0.58 if any(row[0].startswith('/') for row in rows[1:]) else 0.37
     widths = ([CONTENT_WIDTH * fraction, CONTENT_WIDTH * (1 - fraction)]
               if count == 2 else [CONTENT_WIDTH / count] * count)
     table = Table(data, colWidths=widths, hAlign='LEFT', repeatRows=1)

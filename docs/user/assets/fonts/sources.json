@@ -8,7 +8,7 @@
       },
       "derivation": "scripts/generate-manual-font.py; fonttools 4.60.1; CFF to TrueType outlines, 1-unit tolerance; subset of maintained manual text; renamed; fixed timestamps",
       "license": "MyBotManualSans-OFL.txt",
-      "sha256": "7badf2f7cd1a84125054693a439ecfaede2dd859079492b3244ddfd93ff036ce"
+      "sha256": "62d7f654da93cc6dd494af51942292f830a3e42bde73aa5eed3875c726ff73ac"
     },
     "DejaVuSansMono-Bold.ttf": {
       "source": {

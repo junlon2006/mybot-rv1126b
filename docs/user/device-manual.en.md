@@ -306,7 +306,7 @@ The top-right gear opens settings, including during network setup and first pair
 
 # 10 Set Up Wi-Fi with Your Phone
 
-1. If saved networks cannot be restored, AP setup starts automatically. To change working Wi-Fi, tap the top-right gear, then “Wi-Fi setup”.
+1. If saved networks cannot be restored, AP setup starts automatically. To switch networks, tap the top-right gear, choose “Wi-Fi setup” and tap “Start setup”.
 
 ![Settings: choose Wi-Fi setup; Back is at top left](assets/device-manual-en/settings-menu.png)
 ![Wi-Fi setup: use the hotspot shown on your device](assets/device-manual-en/ap-hotspot.png)
@@ -359,22 +359,48 @@ For server `https://botstation.shengwang.cn/api`, open `https://botstation.sheng
 
 # 13 Settings and Changing Wi-Fi
 
-1. Tap the top-right gear to open settings. Tap Back at top left to close it. Menu touches do not start or end conversations.
+1. Tap the top-right gear and choose “Wi-Fi setup”. Tap “Start setup” to end the conversation and open the hotspot. To keep talking, tap “Cancel” and then Back at the top left.
 
-![Main screen: the top-right gear opens settings](assets/device-manual-en/ready.png)
-![Settings menu with Wi-Fi setup, Power off and Factory reset](assets/device-manual-en/settings-menu.png)
+![Choose Wi-Fi setup in Settings](assets/device-manual-en/settings-menu.png)
+![Starting setup ends the current conversation](assets/device-manual-en/settings-wifi-confirm.png)
 
-2. Choose “Wi-Fi setup” to change networks. The application first ends the conversation and stops the SDK, then enters phone AP setup.
-3. Complete section 10 and wait for ready. The binding is retained; tap again to start a new conversation.
-4. The phone portal's saved networks list supports selecting a default or deleting entries, up to 10 networks. A successful new connection becomes the default; deleting the default promotes the next entry.
+2. Follow section 10. The device keeps its pairing. When ready returns, tap to start a new conversation.
+3. To keep the old network, tap “Cancel setup” before submitting on the phone. The device closes the hotspot and tries to reconnect. You cannot cancel during first setup, after a factory reset or while saving a network.
 
-Settings is the only manual Wi-Fi setup entry. Screen holds, terminal `w` and the old `--wifi-provision` option no longer start setup. Offline attempts to restore saved Wi-Fi, followed by automatic AP setup, remain enabled.
+![Cancel manual setup to reconnect](assets/device-manual-en/wifi-cancel.png)
+![Tap Retry Wi-Fi setup if the hotspot fails](assets/device-manual-en/wifi-retry.png)
 
-An explicit `--no-wifi-provisioning` disables automatic and manual AP setup; settings will not open a hotspot. Standard supervised deployment enables setup by default.
+4. If the phone reports a failed connection, rejoin the hotspot and check the password. If the device reports a setup failure, tap “Retry Wi-Fi setup”. The phone portal saves up to 10 networks and lets you change the default or delete entries.
+
+Holding the screen never starts setup. The `--no-wifi-provisioning` option disables both manual and automatic hotspots.
 
 <!-- page -->
 
-# 14 Volume and Language Settings
+# 14 Control Servos and Power Requests
+
+1. Tap the top-right gear. The first row controls motion and power requests separately. Each button names the action it performs. Servos start enabled and power requests start off.
+
+![Default controls for servos and power requests](assets/device-manual-en/settings-menu.png)
+![If saving fails, tap the message to retry](assets/device-manual-en/settings-save-error.png)
+
+2. Tap “Disable servos” to center the gimbal and stop following the conversation. Tap “Enable servos” to resume once it confirms center. You can still talk without a gimbal.
+
+| Conversation phase | Gimbal movement |
+| --- | --- |
+| Start | Turns slightly right and returns to center. Skips this if a phase is already active. |
+| Listening | Nods after about 3.5 seconds, then every 3.5 seconds while listening. |
+| Thinking | Turns about 12 degrees to the right and holds. |
+| Speaking | Swings about 6 degrees to each side until speaking ends. |
+| Hang up | Cancels pending motion and returns to center. |
+
+3. If the base supports charging the main board, tap “Start power request”. To request a stop, tap “Stop power request”. Check the charging indicator on the base to verify charging.
+4. Wait for “Saving settings” to clear. If you see “Save failed. Tap to retry”, tap that message. Saved settings survive a restart.
+
+If the gimbal does not respond, ask a maintainer to check the EB521 wiring. By default, the device probes `/dev/ttyS6` and `/dev/ttyS7` and selects a port only after a valid reply. Set `RV1126B_GIMBAL_UART` to select one of these ports.
+
+<!-- page -->
+
+# 15 Volume and Language Settings
 
 1. Adjust playback volume using the service's supported device volume control. This device has only a physical power button; settings has no volume slider.
 2. Check mute, low and normal playback levels. The range is 0–100, with 0 muted; the default is 70 on first use and after a factory reset.
@@ -387,13 +413,13 @@ An explicit `--no-wifi-provisioning` disables automatic and manual AP setup; set
 | Phone portal Chinese / English | Phone setup page only; does not change device UI or speech |
 | --server / RV1126B_SERVER | Explicit service; overrides the build language default |
 
-For foreground diagnostics, maintainers can use `u` / `d` as described in section 17. A separate ADB shell is not the background application's terminal: typing `u` / `d` there does not control the service.
+For foreground diagnostics, maintainers can use `u` / `d` as described in section 18. A separate ADB shell is not the background application's terminal: typing `u` / `d` there does not control the service.
 
 There are no battery, brightness, automatic sleep or OTA menus. Application playback volume does not change the capture mixer; the deployment service applies separate board capture initialization.
 
 <!-- page -->
 
-# 15 Shut Down and Power On Again
+# 16 Shut Down and Power On Again
 
 1. Open the top-right gear and choose “Power off”.
 2. Tap Cancel to return, or confirm shutdown.
@@ -414,7 +440,7 @@ Ordinary stops restore the prior display. Software poweroff may leave board powe
 
 <!-- page -->
 
-# 16 Inspect and Maintain the Service
+# 17 Inspect and Maintain the Service
 
 Run these commands on the host using the selected `serial`.
 
@@ -447,11 +473,11 @@ adb -s "$serial" shell date -u
 adb -s "$serial" shell ip route
 ```
 
-Logs may contain identities, hotspot names or pairing details; redact before sharing. If the supervisor has an unclean marker, do not delete it to force a restart. Follow section 21 for resource cleanup faults.
+Logs may contain identities, hotspot names or pairing details; redact before sharing. If the supervisor has an unclean marker, do not delete it to force a restart. Follow section 22 for resource cleanup faults.
 
 <!-- page -->
 
-# 17 Foreground Debugging and Controls
+# 18 Foreground Debugging and Controls
 
 Use this only for maintenance; keep the supervised service for daily use.
 
@@ -493,7 +519,7 @@ Do not run foreground and background instances together. Foreground mode lacks t
 
 <!-- page -->
 
-# 18 Upgrade and Roll Back
+# 19 Upgrade and Roll Back
 
 1. Keep the accepted old bundle and private settings. Assign a new version for source changes: a different archive cannot overwrite an installed release with the same name.
 2. Update the version, then rebuild and package. Replace `X.Y.Z` with an actual new version; do not run the literal placeholder.
@@ -521,33 +547,34 @@ Expected: previous runs with the same data directory, supervisor and binding. A 
 
 <!-- page -->
 
-# 19 Paths and Persistent Data
+# 20 Paths and Persistent Data
 
-Programs and user data are stored separately. Preserve identity, binding, Wi-Fi and volume when changing application versions.
+Upgrades preserve the device ID, pairing, Wi-Fi, volume, servo and power settings.
 
 | Device path | Purpose |
 | --- | --- |
 | /userdata/mybot/releases/ | Independent application releases |
 | /userdata/mybot/current | Relative link to the current release |
-| /userdata/mybot/previous | Previous release link; may not exist after first install |
-| /userdata/mybot/backups/<tag>/original.tar.gz | Predeployment backup, retained only on the device |
+| /userdata/mybot/previous | Previous release, if available |
+| /userdata/mybot/backups/<tag>/original.tar.gz | On-device backup made before deployment |
 | /userdata/mybot/logs/mybot.log | Current service log, with rotated files |
-| /userdata/mybot-rv1126b/device_auth | Binding/authentication record; contains sensitive data |
+| /userdata/mybot-rv1126b/device_auth | Private pairing and authentication record |
 | /userdata/mybot-rv1126b/volume.settings | Saved playback volume |
-| /etc/wpa_supplicant.conf | System Wi-Fi master record in supervised deployments |
-| /userdata/mybot-rv1126b/wifi/wifi.credentials | Private Wi-Fi mode record; system mode uses the system master |
+| /userdata/mybot-rv1126b/gimbal.settings | Servo and power request preferences |
+| /etc/wpa_supplicant.conf | Wi-Fi profiles used by the supervised service |
+| /userdata/mybot-rv1126b/wifi/wifi.credentials | Wi-Fi profiles in private mode only |
 | /etc/init.d/S99mybot | Service control and boot entry |
 | /etc/mybot-rv1126b.conf | Root-private service configuration, mode 0600 |
-| /etc/mybot-rv1126b/ | Stable supervisor, launch and audio preparation scripts |
-| /run/mybot-rv1126b/application.status | Temporary application state, recreated after reboot |
-| /run/mybot-network/leases/wlan0.lease | Temporary lease generation record, without Wi-Fi passwords |
-| /run/mybot-rv1126b-service/ | Supervision control and quarantine markers |
+| /etc/mybot-rv1126b/ | Supervisor, startup and audio scripts |
+| /run/mybot-rv1126b/application.status | Application state since boot |
+| /run/mybot-network/leases/wlan0.lease | Temporary lease record with no passwords |
+| /run/mybot-rv1126b-service/ | Supervisor controls and quarantine markers |
 
 Do not fix startup by deleting `device_auth`, the Wi-Fi master record or the private directory. Redact identities, pairing codes and credentials from reports. Keep backups under the device's private permissions.
 
 <!-- page -->
 
-# 20 Network, Clock and Startup Faults
+# 21 Network, Clock and Startup Faults
 
 Record the version, screen state and nearby failure logs before troubleshooting.
 
@@ -567,7 +594,7 @@ The clock threshold rejects obviously invalid dates; it does not prove accurate 
 
 <!-- page -->
 
-# 21 Build, Deployment and Audio Faults
+# 22 Build, Deployment and Audio Faults
 
 | Symptom | Action and expected result |
 | --- | --- |
@@ -589,7 +616,7 @@ Reports should include bundle name, SHA256, version, language/video selection, r
 
 <!-- page -->
 
-# 22 Video Checks and Acceptance
+# 23 Video Checks and Acceptance
 
 The camera application is implemented but needs separate validation. Passing voice checks does not prove video works.
 
@@ -605,7 +632,7 @@ After each installation or upgrade, check these in order and record bundle SHA25
 | 2. Wi-Fi | Phone finds hotspot, receives address, submits/saves Wi-Fi; application recovers |
 | 3. Binding | Complete code claims device; upgrades and Wi-Fi changes retain binding |
 | 4. Voice | Repeated start/end, two-way audio and consistent states |
-| 5. Settings | Gear and top-left Back work; holding does not start Wi-Fi setup |
+| 5. Settings | Check Back, Wi-Fi setup and cancellation, and saved servo and power settings |
 | 6. Volume | Mute/adjustment work and survive restart/setup |
 | 7. Power | UI shutdown succeeds; physical button powers on and service autostarts |
 | 8. Optional checks | Record video, AEC, network recovery and endurance separately |
@@ -614,14 +641,14 @@ Detailed references: build `docs/user/build.zh-CN.md`, deployment `docs/user/dep
 
 <!-- page -->
 
-# 23 Restore Factory Settings
+# 24 Restore Factory Settings
 
-1. Open the top-right gear and choose “Factory reset”. Read the confirmation screen. It lists the local binding, saved Wi-Fi networks and volume that will be cleared. Tap Back at the top left to keep your settings.
+1. Open the top-right gear and choose “Factory reset”. This clears local pairing and saved Wi-Fi and resets volume, servo and power settings. Tap Back at the top left to keep your settings.
 
 ![Factory reset confirmation with Back and Reset device](assets/device-manual-en/settings-reset-confirm.png)
 
 2. Lift your finger and tap “Reset device” to confirm. The device ends the current conversation and restarts the MyBot service. Wait for the screen to show the hotspot name and address.
-3. Connect your phone to that hotspot. Follow section 10 to set up Wi-Fi, then section 11 to pair using the new code. The volume returns to 70.
+3. Connect your phone to that hotspot. Follow section 10 to set up Wi-Fi, then section 11 to pair using the new code. Volume returns to 70, servos are enabled and power requests are off.
 
 The device keeps its ID, server, software version and video setting. You can reset it while offline. An interrupted reset resumes at the next startup. If the request is rejected, return to Settings and try again. If hotspot instructions never appear, ask the maintainer to check the service status and private logs.
 
