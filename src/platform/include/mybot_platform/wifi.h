@@ -35,6 +35,7 @@ typedef struct {
     bool ap_active;
     char ssid[33];
     char error[160];
+    bool can_cancel; /* Manual setup can return to the previous network. */
 } rv1126b_wifi_status_t;
 
 /* Product-owned network lifecycle, independent of SDK connectivity listeners.
@@ -47,6 +48,10 @@ int rv1126b_wifi_start(const rv1126b_wifi_config_t *config);
 
 /* The application must stop the SDK completely before requesting provisioning. */
 void rv1126b_wifi_request_provisioning(void);
+
+/* Close manual setup and restore normal station selection asynchronously.
+ * Returns false if phone submission won the race or setup is mandatory. */
+bool rv1126b_wifi_cancel_provisioning(void);
 
 /* Acknowledge a lost route after stopping the SDK; retry saved profiles first. */
 void rv1126b_wifi_request_recovery(void);

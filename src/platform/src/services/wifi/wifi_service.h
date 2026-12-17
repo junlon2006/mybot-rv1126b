@@ -40,6 +40,8 @@ void wifi_service_destroy(wifi_service_t *service);
 
 void wifi_service_request_provisioning(wifi_service_t *service);
 
+bool wifi_service_cancel_provisioning(wifi_service_t *service);
+
 void wifi_service_request_recovery(wifi_service_t *service);
 
 void wifi_service_snapshot(wifi_service_t *service, rv1126b_wifi_status_t *status);

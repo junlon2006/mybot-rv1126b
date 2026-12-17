@@ -20,7 +20,7 @@ typedef struct {
     unsigned committed_checks, ap, init_result, route_on_init, ap_ok, portal_ok, connection_ok,
         routed, concurrent;
     unsigned block_connect, block_save, save_ok, reload_after_save, committed_ready, committed_ok;
-    unsigned block_portal_stop, wrong_thread, owner_set, ready_mode;
+    unsigned block_portal_start, block_portal_stop, wrong_thread, owner_set, ready_mode;
     unsigned system_station, station_checks;
     pthread_t owner;
     wifi_credentials_t disk;
@@ -187,6 +187,8 @@ static bool fake_portal_start(void *context, const wifi_portal_handler_t *handle
     fake_state_t *s = context;
     CHECK(handler && handler->ops && handler->context);
     INCREMENT(s, portal_starts);
+    while (GET(s, block_portal_start))
+        wifi_sleep_ms(1);
     const bool ok = GET(s, portal_ok) != 0;
     wifi_error(error, ok ? "" : "HTTP/DNS bind failed");
     return ok;
@@ -461,6 +463,87 @@ static void test_forced_provisioning_waits_for_backend_despite_existing_route(vo
     SET(s, init_result, WIFI_BACKEND_READY);
     wait_ap(service);
     CHECK(!GET(s, connections) && GET(s, portal_starts) == 1 && first_name(service, "retained"));
+    CHECK(!snapshot(service).can_cancel && !wifi_service_cancel_provisioning(service));
+    wifi_service_request_provisioning(service);
+    wait_ap(service);
+    CHECK(!snapshot(service).can_cancel && !wifi_service_cancel_provisioning(service));
+    close_service(service, s);
+}
+
+static void test_cancel_during_manual_setup(void) {
+    fake_state_t *s = new_state();
+    SET(s, block_portal_start, 1);
+    wifi_service_t *service = make_service(s, true, false, true, NULL);
+    CHECK(wifi_service_start(service));
+    AWAIT(snapshot(service).state == RV1126B_WIFI_ONLINE);
+    wifi_service_request_provisioning(service);
+    AWAIT(GET(s, portal_starts) == 1);
+    CHECK(snapshot(service).can_cancel && !snapshot(service).ap_active);
+    CHECK(wifi_service_cancel_provisioning(service));
+    CHECK(!wifi_service_cancel_provisioning(service));
+    SET(s, block_portal_start, 0);
+    AWAIT(snapshot(service).state == RV1126B_WIFI_ONLINE);
+    CHECK(!snapshot(service).can_cancel && !snapshot(service).ap_active);
+    CHECK(GET(s, portal_stops) == 1 && GET(s, ap_stops) == 1 && !GET(s, ap));
+    CHECK(!GET(s, connections) && !GET(s, saves));
+    close_service(service, s);
+}
+
+static void test_cancel_closes_ap_before_reconnecting(void) {
+    fake_state_t *s = new_state();
+    add_profile(s, "saved");
+    SET(s, connection_ok, 1);
+    wifi_service_timing_t deadlines = timing();
+    deadlines.connect_budget_ms = deadlines.attempt_ms = 1000;
+    wifi_service_t *service = make_service(s, true, false, false, &deadlines);
+    CHECK(wifi_service_start(service));
+    AWAIT(snapshot(service).state == RV1126B_WIFI_ONLINE);
+    wifi_service_request_provisioning(service);
+    wait_ap(service);
+    SET(s, block_portal_stop, 1);
+    SET(s, routed, 0);
+    CHECK(snapshot(service).can_cancel && wifi_service_cancel_provisioning(service));
+    AWAIT(GET(s, portal_stops) == 1);
+    const rv1126b_wifi_status_t waiting = snapshot(service);
+    CHECK(waiting.state == RV1126B_WIFI_WAITING && !waiting.ap_active && !waiting.ssid[0]);
+    CHECK(!waiting.can_cancel && GET(s, connections) == 1);
+    char error[WIFI_ERROR_CAPACITY] = "";
+    CHECK(!wifi_service_submit(service, "other", "password123", error));
+    CHECK(!wifi_service_saved_action(service, "delete", 0, "saved", error));
+    SET(s, block_connect, 1);
+    SET(s, block_portal_stop, 0);
+    AWAIT(GET(s, connections) == 2);
+    CHECK(!GET(s, ap) && GET(s, ap_stops) == 1);
+    SET(s, routed, 1);
+    SET(s, block_connect, 0);
+    AWAIT(snapshot(service).state == RV1126B_WIFI_ONLINE);
+    CHECK(!GET(s, saves) && first_name(service, "saved"));
+    close_service(service, s);
+}
+
+static void test_submission_excludes_cancellation(void) {
+    fake_state_t *s = new_state();
+    add_profile(s, "saved");
+    SET(s, connection_ok, 1);
+    SET(s, block_save, 1);
+    wifi_service_t *service = make_service(s, true, false, true, NULL);
+    CHECK(wifi_service_start(service));
+    AWAIT(snapshot(service).state == RV1126B_WIFI_ONLINE);
+    wifi_service_request_provisioning(service);
+    wait_ap(service);
+    CHECK(snapshot(service).can_cancel);
+    char error[WIFI_ERROR_CAPACITY] = "";
+    CHECK(wifi_service_submit(service, "other", "password123", error));
+    CHECK(!snapshot(service).can_cancel && !wifi_service_cancel_provisioning(service));
+    AWAIT(GET(s, saves) == 1);
+    CHECK(!wifi_service_cancel_provisioning(service));
+    wifi_service_request_provisioning(service);
+    SET(s, block_save, 0);
+    AWAIT(snapshot(service).state == RV1126B_WIFI_VERIFYING);
+    CHECK(!wifi_service_cancel_provisioning(service));
+    CHECK(wifi_service_finish(service, error));
+    AWAIT(snapshot(service).state == RV1126B_WIFI_ONLINE);
+    CHECK(GET(s, saves) == 1 && first_name(service, "other"));
     close_service(service, s);
 }
 
@@ -640,6 +723,7 @@ static void test_candidate_failure_then_success_and_grace(void) {
     wifi_service_t *service = make_service(s, true, false, false, NULL);
     CHECK(wifi_service_start(service));
     wait_ap(service);
+    CHECK(!snapshot(service).can_cancel && !wifi_service_cancel_provisioning(service));
     AWAIT(has_networks(service));
     wifi_scan_t scan;
     wifi_service_networks(service, &scan);
@@ -783,6 +867,8 @@ static void test_manual_request_during_close_and_late_finish(void) {
     SET(s, block_portal_stop, 1);
     CHECK(wifi_service_finish(service, error));
     AWAIT(GET(s, portal_stops) == 1);
+    CHECK(!wifi_service_submit(service, "late", "password123", error));
+    CHECK(!wifi_service_saved_action(service, "delete", 0, "test", error));
     wifi_service_request_provisioning(service);
     CHECK(snapshot(service).state == RV1126B_WIFI_WAITING);
     SET(s, block_portal_stop, 0);
@@ -910,6 +996,7 @@ static void test_public_lifecycle(void) {
     CHECK(rv1126b_wifi_start(&disabled) == 0);
     CHECK(rv1126b_wifi_start(&disabled) == -1);
     rv1126b_wifi_request_provisioning();
+    CHECK(!rv1126b_wifi_cancel_provisioning());
     rv1126b_wifi_request_recovery();
     rv1126b_wifi_status(NULL);
     rv1126b_wifi_stop();
@@ -925,6 +1012,9 @@ int main(void) {
     test_transient_init_timeout_and_stop();
     test_boot_allows_system_station_to_obtain_route();
     test_forced_provisioning_waits_for_backend_despite_existing_route();
+    test_cancel_during_manual_setup();
+    test_cancel_closes_ap_before_reconnecting();
+    test_submission_excludes_cancellation();
     test_online_route_sampling();
     test_offline_recovery_requires_sdk_acknowledgement();
     test_ap_and_portal_rollback();

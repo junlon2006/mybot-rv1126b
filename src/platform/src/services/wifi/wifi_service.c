@@ -18,6 +18,8 @@
 #define AP_HEALTH_INTERVAL_MS 250
 
 typedef enum { ACTION_NONE, ACTION_CONNECT, ACTION_DELETE, ACTION_SET_DEFAULT } action_kind_t;
+typedef enum { NETWORK_NONE, NETWORK_STARTUP, NETWORK_OPEN_AP, NETWORK_RECOVER } network_mode_t;
+
 typedef struct {
     action_kind_t kind;
     wifi_credential_t credential;
@@ -40,7 +42,9 @@ struct wifi_service {
     wifi_scan_t networks;
     wifi_credentials_t saved;
     action_t pending;
-    bool busy, manual, recovery, initialized, portal_started, finish_requested, connected;
+    network_mode_t request;
+    bool busy, initialized, portal_started, finish_requested, connected;
+    bool manual_setup, had_route, setup_required;
     bool monitor_startup_route;
     uint64_t pending_at, finish_at, connected_at, next_scan, next_health, offline_since;
 };
@@ -92,18 +96,30 @@ static void wait_until(wifi_service_t *s, uint64_t deadline) {
 #endif
 }
 
+static void set_state_locked(wifi_service_t *s, rv1126b_wifi_state_t state,
+                             const char *portal_state, const char *error,
+                             wifi_portal_error_t error_code) {
+    s->public_status.state = state;
+    copy_text(s->public_status.error, sizeof(s->public_status.error), error);
+    copy_text(s->portal_status.state, sizeof(s->portal_status.state), portal_state);
+    copy_text(s->portal_status.error, sizeof(s->portal_status.error), error);
+    s->portal_status.error_code = error_code;
+}
+
 static void set_state(wifi_service_t *s, rv1126b_wifi_state_t state, const char *portal_state,
                       const char *error, wifi_portal_error_t error_code) {
     pthread_mutex_lock(&s->mutex);
-    /* A pending SDK-stop acknowledgement owns the next transition. */
-    if (!s->manual && !s->stop) {
-        s->public_status.state = state;
-        copy_text(s->public_status.error, sizeof(s->public_status.error), error);
-        copy_text(s->portal_status.state, sizeof(s->portal_status.state), portal_state);
-        copy_text(s->portal_status.error, sizeof(s->portal_status.error), error);
-        s->portal_status.error_code = error_code;
-    }
+    /* A queued mode change owns the next transition. */
+    if (!s->request && !s->stop)
+        set_state_locked(s, state, portal_state, error, error_code);
     pthread_mutex_unlock(&s->mutex);
+}
+
+/* Called under the same lock as the portal's submission and saved-profile edits. */
+static bool can_cancel(const wifi_service_t *s) {
+    return !s->stop && s->manual_setup && (s->had_route || s->saved.count) &&
+           (s->public_status.state == RV1126B_WIFI_WAITING ||
+            (s->public_status.state == RV1126B_WIFI_AP_READY && !s->busy));
 }
 
 void wifi_service_snapshot(wifi_service_t *s, rv1126b_wifi_status_t *status) {
@@ -115,6 +131,7 @@ void wifi_service_snapshot(wifi_service_t *s, rv1126b_wifi_status_t *status) {
         return;
     pthread_mutex_lock(&s->mutex);
     *status = s->public_status;
+    status->can_cancel = can_cancel(s);
     pthread_mutex_unlock(&s->mutex);
 }
 
@@ -154,19 +171,23 @@ void wifi_service_saved_networks(wifi_service_t *s, wifi_saved_names_t *names) {
     pthread_mutex_unlock(&s->mutex);
 }
 
-static void request(wifi_service_t *s, bool recovery) {
+static bool request(wifi_service_t *s, network_mode_t mode) {
     if (!s || !s->config.enabled)
-        return;
+        return false;
     pthread_mutex_lock(&s->mutex);
-    if (!s->stop) {
-        s->manual = true;
-        s->recovery = recovery;
+    const bool accepted =
+        mode == NETWORK_STARTUP
+            ? can_cancel(s)
+            : !s->stop && !s->request && !(s->portal_started && (s->busy || s->connected));
+    if (accepted) {
+        s->had_route =
+            s->public_status.state == RV1126B_WIFI_ONLINE || (s->manual_setup && s->had_route);
+        s->manual_setup = mode == NETWORK_OPEN_AP && !s->setup_required;
+        s->request = mode;
         s->cancel_attempt = true;
-        s->public_status.state = RV1126B_WIFI_WAITING;
-        s->public_status.error[0] = '\0';
-        copy_text(s->portal_status.state, sizeof(s->portal_status.state), "connecting");
-        s->portal_status.error[0] = '\0';
-        s->portal_status.error_code = WIFI_PORTAL_ERROR_NONE;
+        s->public_status.ap_active = false;
+        s->public_status.ssid[0] = '\0';
+        set_state_locked(s, RV1126B_WIFI_WAITING, "connecting", "", WIFI_PORTAL_ERROR_NONE);
         s->connected = false;
         s->finish_requested = false;
         memset(&s->pending, 0, sizeof(s->pending));
@@ -174,14 +195,19 @@ static void request(wifi_service_t *s, bool recovery) {
         pthread_cond_broadcast(&s->wake);
     }
     pthread_mutex_unlock(&s->mutex);
+    return accepted;
 }
 
 void wifi_service_request_provisioning(wifi_service_t *s) {
-    request(s, false);
+    request(s, NETWORK_OPEN_AP);
+}
+
+bool wifi_service_cancel_provisioning(wifi_service_t *s) {
+    return request(s, NETWORK_STARTUP);
 }
 
 void wifi_service_request_recovery(wifi_service_t *s) {
-    request(s, true);
+    request(s, NETWORK_RECOVER);
 }
 
 bool wifi_service_submit(wifi_service_t *s, const char *ssid, const char *password, char *error) {
@@ -189,7 +215,7 @@ bool wifi_service_submit(wifi_service_t *s, const char *ssid, const char *passwo
     if (!s || !wifi_make_credential(ssid, password, &credential, error))
         return false;
     pthread_mutex_lock(&s->mutex);
-    if (s->stop || s->manual || !s->portal_started || s->connected || s->busy) {
+    if (s->stop || s->request || !s->portal_started || s->connected || s->busy) {
         pthread_mutex_unlock(&s->mutex);
         wifi_error(error, "Wi-Fi control is busy");
         return false;
@@ -198,11 +224,7 @@ bool wifi_service_submit(wifi_service_t *s, const char *ssid, const char *passwo
     s->pending.credential = credential;
     s->pending_at = wifi_now_ms() + s->timing.submit_grace_ms;
     s->busy = true;
-    s->public_status.state = RV1126B_WIFI_CONNECTING;
-    s->public_status.error[0] = '\0';
-    copy_text(s->portal_status.state, sizeof(s->portal_status.state), "connecting");
-    s->portal_status.error[0] = '\0';
-    s->portal_status.error_code = WIFI_PORTAL_ERROR_NONE;
+    set_state_locked(s, RV1126B_WIFI_CONNECTING, "connecting", "", WIFI_PORTAL_ERROR_NONE);
     pthread_cond_broadcast(&s->wake);
     pthread_mutex_unlock(&s->mutex);
     return true;
@@ -216,7 +238,7 @@ bool wifi_service_saved_action(wifi_service_t *s, const char *action, unsigned i
     }
     pthread_mutex_lock(&s->mutex);
     const char *problem = NULL;
-    if (s->stop || s->manual || !s->portal_started || s->connected || s->busy)
+    if (s->stop || s->request || !s->portal_started || s->connected || s->busy)
         problem = "Wi-Fi control is busy";
     else if (index >= s->saved.count)
         problem = "Saved network does not exist";
@@ -307,15 +329,15 @@ static wifi_backend_init_result_t initialize(wifi_service_t *s, char *error) {
 static void ap_failed(wifi_service_t *s, const char *error) {
     /* Withdraw guidance before joins/driver cleanup, which can take time. */
     pthread_mutex_lock(&s->mutex);
+    if (s->request || s->stop) {
+        pthread_mutex_unlock(&s->mutex);
+        return;
+    }
     s->portal_started = false;
     s->public_status.ap_active = false;
     s->public_status.ssid[0] = '\0';
-    s->public_status.state = RV1126B_WIFI_ERROR;
-    copy_text(s->public_status.error, sizeof(s->public_status.error), error);
     s->portal_status.ssid[0] = '\0';
-    copy_text(s->portal_status.state, sizeof(s->portal_status.state), "error");
-    copy_text(s->portal_status.error, sizeof(s->portal_status.error), error);
-    s->portal_status.error_code = WIFI_PORTAL_ERROR_AP;
+    set_state_locked(s, RV1126B_WIFI_ERROR, "error", error, WIFI_PORTAL_ERROR_AP);
     s->busy = false;
     s->connected = false;
     s->finish_requested = false;
@@ -338,6 +360,8 @@ static bool enter_ap(wifi_service_t *s, const char *previous_error,
     pthread_mutex_lock(&s->mutex);
     const bool already_started = s->portal_started;
     pthread_mutex_unlock(&s->mutex);
+    if (cancelled(s))
+        return false;
     if (!already_started && !s->portal.ops->start(s->portal.context, &s->handler, error)) {
         ap_failed(s, failure(error, "Wi-Fi setup portal did not start"));
         return false;
@@ -345,6 +369,10 @@ static bool enter_ap(wifi_service_t *s, const char *previous_error,
     const char *ssid = s->backend.ops->ap_ssid(s->backend.context);
     const bool concurrent = s->backend.ops->concurrent_ap(s->backend.context);
     pthread_mutex_lock(&s->mutex);
+    if (s->request || s->stop) {
+        pthread_mutex_unlock(&s->mutex);
+        return false;
+    }
     s->portal_started = true;
     s->public_status.ap_active = true;
     copy_text(s->public_status.ssid, sizeof(s->public_status.ssid), ssid);
@@ -353,9 +381,9 @@ static bool enter_ap(wifi_service_t *s, const char *previous_error,
     s->busy = false;
     s->connected = false;
     s->finish_requested = false;
+    set_state_locked(s, RV1126B_WIFI_AP_READY, previous_error && previous_error[0] ? "error" : "ap",
+                     previous_error, previous_code);
     pthread_mutex_unlock(&s->mutex);
-    set_state(s, RV1126B_WIFI_AP_READY, previous_error && previous_error[0] ? "error" : "ap",
-              previous_error, previous_code);
     s->next_scan = wifi_now_ms();
     s->next_health = wifi_now_ms() + AP_HEALTH_INTERVAL_MS;
     return true;
@@ -495,11 +523,8 @@ static void mutate_saved(wifi_service_t *s, const action_t *action) {
     pthread_mutex_lock(&s->mutex);
     if (saved)
         s->saved = updated;
-    s->public_status.state = RV1126B_WIFI_AP_READY;
-    copy_text(s->public_status.error, sizeof(s->public_status.error), result);
-    copy_text(s->portal_status.state, sizeof(s->portal_status.state), saved ? "ap" : "error");
-    copy_text(s->portal_status.error, sizeof(s->portal_status.error), result);
-    s->portal_status.error_code = saved ? WIFI_PORTAL_ERROR_NONE : WIFI_PORTAL_ERROR_SAVED_UPDATE;
+    set_state_locked(s, RV1126B_WIFI_AP_READY, saved ? "ap" : "error", result,
+                     saved ? WIFI_PORTAL_ERROR_NONE : WIFI_PORTAL_ERROR_SAVED_UPDATE);
     s->busy = false;
     pthread_mutex_unlock(&s->mutex);
 }
@@ -537,8 +562,6 @@ static bool use_existing_route(wifi_service_t *s) {
     set_state(s, RV1126B_WIFI_ONLINE, "connected", "", WIFI_PORTAL_ERROR_NONE);
     return true;
 }
-
-typedef enum { NETWORK_STARTUP, NETWORK_OPEN_AP, NETWORK_RECOVER } network_mode_t;
 
 static void select_network(wifi_service_t *s, network_mode_t mode) {
     const bool automatic = mode == NETWORK_STARTUP;
@@ -585,7 +608,7 @@ static void observe_route(wifi_service_t *s) {
         return;
     }
     pthread_mutex_lock(&s->mutex);
-    if (!s->stop && !s->manual && s->public_status.state == RV1126B_WIFI_ONLINE) {
+    if (!s->stop && !s->request && s->public_status.state == RV1126B_WIFI_ONLINE) {
         uint64_t now = wifi_now_ms();
         if (routed)
             s->offline_since = 0;
@@ -617,22 +640,16 @@ static void control(wifi_service_t *s) {
     select_network(s, s->config.force_ap ? NETWORK_OPEN_AP : NETWORK_STARTUP);
     while (!stopping(s)) {
         action_t action = {0};
-        bool manual = false, recovery = false, finish = false, scan = false, health = false;
+        bool finish = false, scan = false, health = false;
         pthread_mutex_lock(&s->mutex);
         const uint64_t now = wifi_now_ms();
-        if (s->manual) {
-            s->manual = false;
+        const network_mode_t requested = s->request;
+        if (requested) {
+            s->request = NETWORK_NONE;
             s->monitor_startup_route = false;
-            manual = true;
-            recovery = s->recovery;
-            s->recovery = false;
-            memset(&s->pending, 0, sizeof(s->pending));
+            if (requested == NETWORK_STARTUP)
+                s->portal_started = false;
             s->busy = false;
-            s->connected = false;
-            s->finish_requested = false;
-            s->portal_status.error[0] = '\0';
-            s->portal_status.error_code = WIFI_PORTAL_ERROR_NONE;
-            s->public_status.error[0] = '\0';
             s->cancel_attempt = false;
         } else if (s->pending.kind != ACTION_NONE) {
             if (s->pending.kind == ACTION_CONNECT && now < s->pending_at) {
@@ -645,6 +662,8 @@ static void control(wifi_service_t *s) {
         } else if (s->connected &&
                    (s->finish_requested ? now >= s->finish_at
                                         : now >= s->connected_at + s->timing.success_hold_ms)) {
+            /* Reject late submissions before releasing the lock to join the portal. */
+            s->portal_started = false;
             s->connected = false;
             finish = true;
         } else if (s->portal_started && s->public_status.ap_active && !s->connected && !s->busy &&
@@ -667,9 +686,15 @@ static void control(wifi_service_t *s) {
             continue;
         }
         pthread_mutex_unlock(&s->mutex);
-        if (manual) {
+        if (requested) {
             s->offline_since = 0;
-            select_network(s, recovery ? NETWORK_RECOVER : NETWORK_OPEN_AP);
+            /* Cancellation also covers a radio/portal that started while
+             * the request was queued. Close both before reusing a route. */
+            if (requested == NETWORK_STARTUP && s->initialized) {
+                s->portal.ops->stop(s->portal.context);
+                s->backend.ops->stop_ap(s->backend.context);
+            }
+            select_network(s, requested);
         } else if (action.kind == ACTION_CONNECT)
             connect_candidate(s, &action.credential);
         else if (action.kind != ACTION_NONE)
@@ -678,7 +703,7 @@ static void control(wifi_service_t *s) {
             s->portal.ops->stop(s->portal.context);
             s->backend.ops->stop_ap(s->backend.context);
             pthread_mutex_lock(&s->mutex);
-            s->portal_started = false;
+            s->setup_required = false;
             s->public_status.ap_active = false;
             s->busy = false;
             pthread_mutex_unlock(&s->mutex);
@@ -727,6 +752,7 @@ wifi_service_t *wifi_service_create(const wifi_service_config_t *config, wifi_ba
     if (!s)
         return NULL;
     s->config = selected;
+    s->setup_required = selected.force_ap;
     const wifi_service_timing_t default_timing = {
         .connect_budget_ms = 30000,
         .attempt_ms = 15000,
@@ -886,6 +912,13 @@ void rv1126b_wifi_request_provisioning(void) {
     pthread_mutex_lock(&service_mutex);
     wifi_service_request_provisioning(service);
     pthread_mutex_unlock(&service_mutex);
+}
+
+bool rv1126b_wifi_cancel_provisioning(void) {
+    pthread_mutex_lock(&service_mutex);
+    const bool accepted = wifi_service_cancel_provisioning(service);
+    pthread_mutex_unlock(&service_mutex);
+    return accepted;
 }
 
 void rv1126b_wifi_request_recovery(void) {
