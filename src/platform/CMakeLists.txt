@@ -1,5 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 set(display_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/drivers/display")
+add_library(mybot_gimbal STATIC src/drivers/uart/uart.c
+    src/services/gimbal/protocol.c src/services/gimbal/motion.c)
+target_include_directories(mybot_gimbal PUBLIC include PRIVATE src/drivers/uart src/services/gimbal)
+target_link_libraries(mybot_gimbal PUBLIC Threads::Threads)
+target_compile_options(mybot_gimbal PRIVATE -Wall -Wextra -Werror)
+add_executable(mybot-gimbal-probe EXCLUDE_FROM_ALL ../../tools/gimbal/probe.c)
+target_include_directories(mybot-gimbal-probe PRIVATE src/drivers/uart src/services/gimbal)
+target_link_libraries(mybot-gimbal-probe PRIVATE mybot_gimbal)
+set_target_properties(mybot-gimbal-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+
 add_library(mybot_pixels STATIC src/drivers/display/pixels.c)
 target_link_libraries(mybot_pixels PUBLIC mybot_ui_contract)
 target_compile_options(mybot_pixels PRIVATE -Wall -Wextra -Werror)
