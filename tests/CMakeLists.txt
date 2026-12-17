@@ -9,6 +9,12 @@ target_include_directories(test-gimbal-protocol PRIVATE "${support_dir}" "${plat
 target_link_libraries(test-gimbal-protocol PRIVATE mybot_gimbal)
 target_compile_options(test-gimbal-protocol PRIVATE -Wall -Wextra -Werror -UNDEBUG)
 add_test(NAME gimbal-protocol COMMAND test-gimbal-protocol)
+add_executable(test-gimbal integration/test_gimbal.c)
+target_include_directories(test-gimbal PRIVATE "${support_dir}")
+target_link_libraries(test-gimbal PRIVATE mybot_gimbal)
+target_compile_options(test-gimbal PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+add_test(NAME gimbal-service COMMAND test-gimbal)
+set_tests_properties(gimbal-service PROPERTIES TIMEOUT 30)
 
 add_executable(test-pixels unit/test_pixels.c)
 target_include_directories(test-pixels PRIVATE "${display_dir}")

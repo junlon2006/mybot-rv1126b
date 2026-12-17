@@ -109,6 +109,7 @@ static bool clear_files(int state, const factory_reset_paths_t *paths) {
         !optional_directory(paths->leases, &leases) ||
         factory_file_status(state, FACTORY_SETUP_FILE, true) < 0 ||
         (data >= 0 && (factory_file_status(data, "device_auth", false) < 0 ||
+                       factory_file_status(data, "gimbal.settings", false) < 0 ||
                        factory_file_status(data, "volume.settings", false) < 0)) ||
         (wifi >= 0 && factory_file_status(wifi, "wifi.credentials", false) < 0) ||
         (leases >= 0 && factory_file_status(leases, FACTORY_STATION ".lease", false) < 0))
@@ -120,6 +121,7 @@ static bool clear_files(int state, const factory_reset_paths_t *paths) {
     if ((leases >= 0 && factory_remove_file(leases, "wlan0.lease", false) < 0) ||
         (wifi >= 0 && factory_remove_file(wifi, "wifi.credentials", false) < 0) ||
         (data >= 0 && (factory_remove_file(data, "device_auth", false) < 0 ||
+                       factory_remove_file(data, "gimbal.settings", false) < 0 ||
                        factory_remove_file(data, "volume.settings", false) < 0)))
         goto done;
     stage = "setup marker commit";

@@ -141,6 +141,7 @@ int main(void) {
                                    .app_lock = "app-lock"};
     write_file("data/device_auth", "local credential");
     write_file("data/volume.settings", "saved volume");
+    write_file("data/gimbal.settings", "saved motion and charging");
     write_file("data/wifi/wifi.credentials", "old private store");
     write_file("leases/wlan0.lease", "lease");
     write_file("leases/usb0.lease", "usb lease");
@@ -176,8 +177,9 @@ int main(void) {
     write_file("state/factory-reset.setup", "");
     run_with_station(&paths, false, false, false, true);
     CHECK(!exists("data/device_auth") && !exists("data/volume.settings") &&
-          !exists("data/wifi/wifi.credentials") && !exists("leases/wlan0.lease") &&
-          !exists("state/factory-reset.pending") && exists("state/factory-reset.setup"));
+          !exists("data/gimbal.settings") && !exists("data/wifi/wifi.credentials") &&
+          !exists("leases/wlan0.lease") && !exists("state/factory-reset.pending") &&
+          exists("state/factory-reset.setup"));
     CHECK(exists("data/unrelated.log") && exists("state/backup") && exists("leases/usb0.lease"));
     read_file(config, after, sizeof(after));
     CHECK(strstr(after, "country=CN") && !strstr(after, "network={"));

@@ -1,14 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
 set(display_dir "${CMAKE_CURRENT_SOURCE_DIR}/src/drivers/display")
 add_library(mybot_gimbal STATIC src/drivers/uart/uart.c
+    src/services/gimbal/gimbal.c src/services/gimbal/preferences.c
     src/services/gimbal/protocol.c src/services/gimbal/motion.c)
-target_include_directories(mybot_gimbal PUBLIC include PRIVATE src/drivers/uart src/services/gimbal)
+target_include_directories(mybot_gimbal PUBLIC include PRIVATE src/drivers/uart src/services/gimbal
+    "${RV1126B_BOARD_INCLUDE}")
 target_link_libraries(mybot_gimbal PUBLIC Threads::Threads)
 target_compile_options(mybot_gimbal PRIVATE -Wall -Wextra -Werror)
-add_executable(mybot-gimbal-probe EXCLUDE_FROM_ALL ../../tools/gimbal/probe.c)
-target_include_directories(mybot-gimbal-probe PRIVATE src/drivers/uart src/services/gimbal)
-target_link_libraries(mybot-gimbal-probe PRIVATE mybot_gimbal)
-set_target_properties(mybot-gimbal-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+foreach(tool probe exercise)
+    add_executable(mybot-gimbal-${tool} EXCLUDE_FROM_ALL ../../tools/gimbal/${tool}.c)
+    target_include_directories(mybot-gimbal-${tool} PRIVATE src/drivers/uart src/services/gimbal)
+    target_link_libraries(mybot-gimbal-${tool} PRIVATE mybot_gimbal)
+    target_compile_options(mybot-gimbal-${tool} PRIVATE -Wall -Wextra -Werror)
+    set_target_properties(mybot-gimbal-${tool} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+endforeach()
 
 add_library(mybot_pixels STATIC src/drivers/display/pixels.c)
 target_link_libraries(mybot_pixels PUBLIC mybot_ui_contract)
