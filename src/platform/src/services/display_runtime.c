@@ -205,6 +205,15 @@ void rv1126b_ui_settings(mybot_settings_page_t page) {
     pthread_mutex_unlock(&s_ui.lock);
 }
 
+void rv1126b_ui_settings_status(const mybot_settings_status_t *status) {
+    pthread_mutex_lock(&s_ui.lock);
+    if (status && memcmp(&s_ui.status.settings, status, sizeof(*status))) {
+        s_ui.status.settings = *status;
+        s_ui.pending = true;
+    }
+    pthread_mutex_unlock(&s_ui.lock);
+}
+
 void rv1126b_ui_demo_expression(int expression) {
     pthread_mutex_lock(&s_ui.lock);
     s_ui.expression = expression;

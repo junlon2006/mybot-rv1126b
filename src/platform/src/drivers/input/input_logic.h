@@ -26,6 +26,8 @@ typedef struct {
     uint32_t pressed_at;
     rv1126b_touch_slot_t slots[16];
     mybot_settings_page_t page;
+    mybot_settings_status_t settings;
+    mybot_setting_action_t action;
 } rv1126b_touch_t;
 
 /* Returns one SDK semantic event at most; product requests remain separate. */
@@ -39,6 +41,8 @@ void rv1126b_touch_configure(rv1126b_touch_t *touch, int min_x, int max_x, int m
 int rv1126b_touch_position(const rv1126b_touch_t *touch, int raw_x, int raw_y, int *x, int *y);
 
 void rv1126b_touch_settings_page(rv1126b_touch_t *touch, mybot_settings_page_t page);
+
+void rv1126b_touch_settings_status(rv1126b_touch_t *touch, const mybot_settings_status_t *status);
 
 int rv1126b_touch_event(rv1126b_touch_t *touch, unsigned type, unsigned code, int value,
                         uint32_t now, mybot_state_t state, mybot_key_event_t *event);

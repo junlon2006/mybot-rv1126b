@@ -9,18 +9,32 @@
 #include <string.h>
 
 LV_FONT_DECLARE(mybot_lvgl_font_40);
+LV_FONT_DECLARE(mybot_settings_font_28);
 LV_FONT_DECLARE(mybot_terminal_font_18);
 
 #if CONFIG_MYBOT_LANGUAGE_ZH_CN
 #define RESET_TITLE "恢复出厂设置"
 #define RESET_QUESTION "恢复出厂设置？"
 #define RESET_CONFIRM "确认恢复"
-#define RESET_WARNING "清除已存 Wi-Fi 和本机绑定\n音量恢复为 70\n之后需重新配网和配对"
+#define RESET_WARNING                                                                              \
+    "清除已存 Wi-Fi 和本机绑定\n音量恢复为 70\n重置舵机和供电设置\n之后需重新配网和配对"
 #define RESET_PROGRESS "正在恢复设置"
 #define RESET_FAILURE "未能开始恢复"
 #define RESET_RETRY "请返回设置后重试"
 #define SETTINGS_TITLE "设置"
 #define SETTINGS_WIFI "设备配网"
+#define WIFI_QUESTION "开始配网？"
+#define WIFI_WARNING "当前会话将结束。\n请连接设备热点，在网页上设置 Wi-Fi。"
+#define WIFI_START "开始配网"
+#define WIFI_CANCEL "取消配网"
+#define WIFI_RETRY "重新配网"
+#define MOTION_ENABLE "开启舵机控制"
+#define MOTION_DISABLE "关闭舵机控制"
+#define CHARGE_ENABLE "开启供电请求"
+#define CHARGE_DISABLE "关闭供电请求"
+#define SETTINGS_SAVING "正在保存设置"
+#define SETTINGS_SAVE_FAILED "保存失败，点击重试"
+#define SETTINGS_UNAVAILABLE "部分设置暂不可用"
 #define SETTINGS_POWEROFF "关机"
 #define SETTINGS_BACK "返回"
 #define SETTINGS_CANCEL "取消"
@@ -36,12 +50,26 @@ LV_FONT_DECLARE(mybot_terminal_font_18);
 #define RESET_QUESTION "Factory reset?"
 #define RESET_CONFIRM "Reset device"
 #define RESET_WARNING                                                                              \
-    "Forget saved Wi-Fi and\nclear local pairing.\nSet volume to 70.\nThen set up and pair again."
+    "Clear saved Wi-Fi and local pairing.\nSet volume to 70. Reset servo\nand power settings. "    \
+    "Then set up\nWi-Fi and pair again."
 #define RESET_PROGRESS "Resetting device"
 #define RESET_FAILURE "Reset could not start"
 #define RESET_RETRY "Go back and try again."
 #define SETTINGS_TITLE "Settings"
 #define SETTINGS_WIFI "Wi-Fi setup"
+#define WIFI_QUESTION "Start Wi-Fi setup?"
+#define WIFI_WARNING                                                                               \
+    "Current calls will end.\nConnect to the device hotspot\nto set up Wi-Fi in your browser."
+#define WIFI_START "Start setup"
+#define WIFI_CANCEL "Cancel setup"
+#define WIFI_RETRY "Retry Wi-Fi setup"
+#define MOTION_ENABLE "Enable servos"
+#define MOTION_DISABLE "Disable servos"
+#define CHARGE_ENABLE "Start power request"
+#define CHARGE_DISABLE "Stop power request"
+#define SETTINGS_SAVING "Saving settings"
+#define SETTINGS_SAVE_FAILED "Save failed. Tap to retry"
+#define SETTINGS_UNAVAILABLE "Some settings are unavailable"
 #define SETTINGS_POWEROFF "Power off"
 #define SETTINGS_BACK "Back"
 #define SETTINGS_CANCEL "Cancel"
@@ -69,6 +97,8 @@ static struct {
     lv_obj_t *settings_detail;
     lv_obj_t *settings_controls[MYBOT_SETTINGS_CONTROL_COUNT];
     mybot_settings_page_t settings_page;
+    mybot_settings_status_t settings;
+    bool settings_changed;
 } s_renderer;
 static uint32_t s_tick;
 
@@ -108,16 +138,23 @@ static lv_obj_t *settings_label(lv_obj_t *parent, int x, int y, int width, int h
 
 static bool settings_button(mybot_settings_control_t control, const char *text, uint32_t color) {
     mybot_settings_rect_t bounds = mybot_settings_bounds(control);
-    lv_obj_t *button = settings_panel(s_renderer.settings_panel, bounds.x, bounds.y, bounds.width,
-                                      bounds.height, 0x10191b);
+    lv_obj_t *parent = control == MYBOT_SETTINGS_WIFI_ACTION
+                           ? lv_display_get_screen_active(s_renderer.display)
+                           : s_renderer.settings_panel;
+    lv_obj_t *button =
+        settings_panel(parent, bounds.x, bounds.y, bounds.width, bounds.height, 0x10191b);
     if (!button)
         return false;
     lv_obj_set_style_border_width(button, 2, 0);
     lv_obj_set_style_border_color(button, lv_color_hex(color), 0);
     lv_obj_set_style_radius(button, 8, 0);
-    if (!settings_label(button, 0, (bounds.height - 4 - mybot_lvgl_font_40.line_height) / 2,
-                        bounds.width - 4, mybot_lvgl_font_40.line_height, text, &mybot_lvgl_font_40,
-                        color))
+    const lv_font_t *font = control == MYBOT_SETTINGS_BACK || control == MYBOT_SETTINGS_CANCEL ||
+                                    control == MYBOT_SETTINGS_CONFIRM ||
+                                    control == MYBOT_SETTINGS_RESET_CONFIRM
+                                ? &mybot_lvgl_font_40
+                                : &mybot_settings_font_28;
+    if (!settings_label(button, 0, (bounds.height - 4 - font->line_height) / 2, bounds.width - 4,
+                        font->line_height, text, font, color))
         return false;
     s_renderer.settings_controls[control] = button;
     return true;
@@ -125,6 +162,9 @@ static bool settings_button(mybot_settings_control_t control, const char *text, 
 
 static bool settings_create(void) {
     lv_obj_t *screen = lv_display_get_screen_active(s_renderer.display);
+    if (!settings_button(MYBOT_SETTINGS_WIFI_ACTION, WIFI_CANCEL, 0x91e7d0))
+        return false;
+    lv_obj_add_flag(s_renderer.settings_controls[MYBOT_SETTINGS_WIFI_ACTION], LV_OBJ_FLAG_HIDDEN);
     const mybot_settings_rect_t bounds = mybot_settings_bounds(MYBOT_SETTINGS_GEAR);
     lv_obj_t *gear =
         settings_panel(screen, bounds.x, bounds.y, bounds.width, bounds.height, 0x0d1619);
@@ -162,7 +202,11 @@ static bool settings_create(void) {
     s_renderer.settings_detail = settings_label(s_renderer.settings_panel, 48, 160, 544, 228, "",
                                                 &mybot_lvgl_font_40, 0xabc1ba);
     if (!s_renderer.settings_title || !s_renderer.settings_detail ||
+        !settings_button(MYBOT_SETTINGS_MOTION, MOTION_ENABLE, 0x91e7d0) ||
+        !settings_button(MYBOT_SETTINGS_CHARGE, CHARGE_ENABLE, 0x91e7d0) ||
+        !settings_button(MYBOT_SETTINGS_STATUS, "", 0xee9b8c) ||
         !settings_button(MYBOT_SETTINGS_WIFI, SETTINGS_WIFI, 0x91e7d0) ||
+        !settings_button(MYBOT_SETTINGS_WIFI_CONFIRM, WIFI_START, 0x91e7d0) ||
         !settings_button(MYBOT_SETTINGS_POWEROFF, SETTINGS_POWEROFF, 0xee9b8c) ||
         !settings_button(MYBOT_SETTINGS_BACK, SETTINGS_BACK, 0xabc1ba) ||
         !settings_button(MYBOT_SETTINGS_CANCEL, SETTINGS_CANCEL, 0xabc1ba) ||
@@ -174,6 +218,10 @@ static bool settings_create(void) {
     return true;
 }
 
+static void set_button_text(mybot_settings_control_t control, const char *text) {
+    lv_label_set_text_static(lv_obj_get_child(s_renderer.settings_controls[control], 0), text);
+}
+
 void rv1126b_renderer_settings(mybot_settings_page_t page) {
     if (!s_renderer.initialized || !s_renderer.settings_panel)
         return;
@@ -182,19 +230,47 @@ void rv1126b_renderer_settings(mybot_settings_page_t page) {
         page = MYBOT_SETTINGS_CLOSED;
         controls = mybot_settings_controls(page);
     }
-    if (page == s_renderer.settings_page)
+    if (page == s_renderer.settings_page && !s_renderer.settings_changed)
         return;
+    s_renderer.settings_changed = false;
+    const mybot_settings_status_t *status = &s_renderer.settings;
+    set_button_text(MYBOT_SETTINGS_MOTION, status->motion_enabled ? MOTION_DISABLE : MOTION_ENABLE);
+    set_button_text(MYBOT_SETTINGS_CHARGE, status->charge_enabled ? CHARGE_DISABLE : CHARGE_ENABLE);
+    set_button_text(MYBOT_SETTINGS_STATUS, status->pending       ? SETTINGS_SAVING
+                                           : status->save_failed ? SETTINGS_SAVE_FAILED
+                                                                 : SETTINGS_UNAVAILABLE);
+    lv_obj_t *notice = s_renderer.settings_controls[MYBOT_SETTINGS_STATUS];
+    const bool retry = mybot_settings_enabled(MYBOT_SETTINGS_STATUS, status);
+    lv_obj_set_style_border_width(notice, retry ? 2 : 0, 0);
+    lv_obj_set_style_bg_opa(notice, retry ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_text_color(lv_obj_get_child(notice, 0),
+                                lv_color_hex(retry ? 0xee9b8c : 0xabc1ba), 0);
+    set_button_text(MYBOT_SETTINGS_WIFI_ACTION,
+                    status->wifi_cancellable ? WIFI_CANCEL : WIFI_RETRY);
     s_renderer.settings_page = page;
     for (int control = 0; control < MYBOT_SETTINGS_CONTROL_COUNT; ++control)
         lv_obj_add_flag(s_renderer.settings_controls[control], LV_OBJ_FLAG_HIDDEN);
-    for (unsigned int i = 0; i < controls->count; ++i)
-        lv_obj_remove_flag(s_renderer.settings_controls[controls->controls[i]], LV_OBJ_FLAG_HIDDEN);
+    for (unsigned int i = 0; i < controls->count; ++i) {
+        mybot_settings_control_t id = controls->controls[i];
+        if (!mybot_settings_visible(id, status))
+            continue;
+        lv_obj_t *button = s_renderer.settings_controls[id];
+        lv_obj_remove_flag(button, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_style_opa(button,
+                             mybot_settings_enabled(id, status) || id == MYBOT_SETTINGS_STATUS
+                                 ? LV_OPA_COVER
+                                 : LV_OPA_40,
+                             0);
+    }
     lv_obj_set_flag(s_renderer.settings_panel, LV_OBJ_FLAG_HIDDEN, page == MYBOT_SETTINGS_CLOSED);
     if (page == MYBOT_SETTINGS_CLOSED)
         return;
     const char *title = SETTINGS_TITLE;
     const char *detail = "";
-    if (page == MYBOT_SETTINGS_CONFIRM_POWEROFF) {
+    if (page == MYBOT_SETTINGS_CONFIRM_WIFI) {
+        title = WIFI_QUESTION;
+        detail = WIFI_WARNING;
+    } else if (page == MYBOT_SETTINGS_CONFIRM_POWEROFF) {
         title = SETTINGS_QUESTION;
         detail = SETTINGS_WARNING;
     } else if (page == MYBOT_SETTINGS_POWERING_OFF) {
@@ -210,6 +286,18 @@ void rv1126b_renderer_settings(mybot_settings_page_t page) {
         title = page == MYBOT_SETTINGS_RESET_ERROR ? RESET_FAILURE : SETTINGS_FAILURE;
         detail = page == MYBOT_SETTINGS_RESET_ERROR ? RESET_RETRY : SETTINGS_RETRY;
     }
+    const bool compact =
+        page == MYBOT_SETTINGS_CONFIRM_WIFI || page == MYBOT_SETTINGS_CONFIRM_RESET;
+    lv_obj_t *cancel = lv_obj_get_child(s_renderer.settings_controls[MYBOT_SETTINGS_CANCEL], 0);
+    const lv_font_t *cancel_font =
+        page == MYBOT_SETTINGS_CONFIRM_WIFI ? &mybot_settings_font_28 : &mybot_lvgl_font_40;
+    lv_obj_set_style_text_font(cancel, cancel_font, 0);
+    lv_obj_set_height(cancel, cancel_font->line_height);
+    lv_obj_set_y(
+        cancel,
+        (mybot_settings_bounds(MYBOT_SETTINGS_CANCEL).height - 4 - cancel_font->line_height) / 2);
+    lv_obj_set_style_text_font(s_renderer.settings_detail,
+                               compact ? &mybot_settings_font_28 : &mybot_lvgl_font_40, 0);
     lv_label_set_text_static(s_renderer.settings_title, title);
     lv_label_set_text_static(s_renderer.settings_detail, detail);
 }
@@ -275,6 +363,13 @@ void rv1126b_renderer_update(const mybot_lcd_content_t *content,
     if (!s_renderer.initialized || !content)
         return;
     s_tick = now;
+    const mybot_settings_status_t settings =
+        status ? status->settings : (mybot_settings_status_t){0};
+    if (memcmp(&settings, &s_renderer.settings, sizeof(settings))) {
+        s_renderer.settings = settings;
+        s_renderer.settings_changed = true;
+        rv1126b_renderer_settings(s_renderer.settings_page);
+    }
     mybot_expression_policy_update(&s_renderer.policy, content, now);
     mybot_pixel_glasses_update(content, status ? status->provisioning_ssid : NULL, status);
 }

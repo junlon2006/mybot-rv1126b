@@ -16,6 +16,11 @@ int rv1126b_input_stop(void);
 
 void rv1126b_input_settings_page(mybot_settings_page_t page);
 
+/* Update touch permissions and visible labels from the same snapshot. */
+void rv1126b_input_settings_status(const mybot_settings_status_t *status);
+
+mybot_setting_action_t rv1126b_key_setting_action(void);
+
 /* Consumes one confirmed request. Application lifecycle performs shutdown. */
 int rv1126b_key_poweroff_requested(void);
 

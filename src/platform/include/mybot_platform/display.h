@@ -42,6 +42,8 @@ void rv1126b_ui_time_status(mybot_display_clock_state_t status);
 /* Copies a product-owned menu state; only the display worker touches LVGL. */
 void rv1126b_ui_settings(mybot_settings_page_t page);
 
+void rv1126b_ui_settings_status(const mybot_settings_status_t *status);
+
 /* Selects an existing expression; -1 restores the state-driven policy. */
 void rv1126b_ui_demo_expression(int expression);
 

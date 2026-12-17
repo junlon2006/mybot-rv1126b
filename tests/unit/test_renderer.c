@@ -126,6 +126,9 @@ static uint64_t hash(const uint32_t *pixels) {
 
 static void check_settings(uint32_t *now) {
     lv_obj_t *root = lv_display_get_screen_active(lv_display_get_default());
+    mybot_lcd_content_t content = {MYBOT_LCD_SCREEN_READY, {0}, 0};
+    mybot_display_runtime_status_t status = {.state = "ready"};
+    rv1126b_renderer_update(&content, &status, *now += 1000);
     CHECK(rv1126b_renderer_expression(MYBOT_EXPRESSION_NEUTRAL) == 0);
     rv1126b_renderer_step(*now += 1000);
     rv1126b_renderer_step(*now += 1000);
@@ -143,6 +146,7 @@ static void check_settings(uint32_t *now) {
         "确认关机？",
         "正在关机",
         "关机失败",
+        "开始配网？",
         "恢复出厂设置？",
         "正在恢复设置",
         "未能开始恢复"
@@ -151,6 +155,7 @@ static void check_settings(uint32_t *now) {
         "Power off?",
         "Powering off",
         "Power off failed",
+        "Start Wi-Fi setup?",
         "Factory reset?",
         "Resetting device",
         "Reset could not start"
@@ -198,6 +203,32 @@ static void check_settings(uint32_t *now) {
                 CHECK(!lv_obj_is_visible(lv_obj_get_child(overlay, (int)index)));
         }
     }
+    status.settings = (mybot_settings_status_t){
+        .motion_available = true, .charge_available = true, .motion_enabled = true};
+    rv1126b_renderer_settings(MYBOT_SETTINGS_MENU);
+    rv1126b_renderer_update(&content, &status, *now += 1000);
+    CHECK(rv1126b_renderer_canvas());
+#if CONFIG_MYBOT_LANGUAGE_ZH_CN
+    CHECK(find_visible_label(root, "关闭舵机控制") && find_visible_label(root, "开启供电请求"));
+#else
+    CHECK(find_visible_label(root, "Disable servos") &&
+          find_visible_label(root, "Start power request"));
+#endif
+    check_visible_labels(root);
+    status.settings.motion_enabled = false;
+    status.settings.charge_enabled = true;
+    status.settings.save_failed = true;
+    rv1126b_renderer_update(&content, &status, *now += 1000);
+    CHECK(rv1126b_renderer_canvas());
+#if CONFIG_MYBOT_LANGUAGE_ZH_CN
+    CHECK(find_visible_label(root, "开启舵机控制") && find_visible_label(root, "关闭供电请求"));
+    CHECK(find_visible_label(root, "保存失败，点击重试"));
+#else
+    CHECK(find_visible_label(root, "Enable servos") &&
+          find_visible_label(root, "Stop power request"));
+    CHECK(find_visible_label(root, "Save failed. Tap to retry"));
+#endif
+    check_visible_labels(root);
     rv1126b_renderer_settings(MYBOT_SETTINGS_CLOSED);
     rv1126b_renderer_step(*now += 1000);
     CHECK(hash(rv1126b_renderer_canvas()) == closed);
@@ -275,6 +306,17 @@ int main(void) {
         CHECK(find_visible_label(ap_root, "Open settings to retry"));
 #endif
         CHECK(find_visible_label(ap_root, "> state: wifi_error"));
+        status.settings.wifi_retry = true;
+        rv1126b_renderer_update(&provisioning, &status, now += 100);
+        rv1126b_renderer_step(now += 500);
+        CHECK(rv1126b_renderer_canvas());
+#if CONFIG_MYBOT_LANGUAGE_ZH_CN
+        CHECK(find_visible_label(ap_root, "重新配网"));
+        CHECK(!find_visible_label(ap_root, "请在设置中重试"));
+#else
+        CHECK(find_visible_label(ap_root, "Retry Wi-Fi setup"));
+        CHECK(!find_visible_label(ap_root, "Open settings to retry"));
+#endif
         CHECK(!find_visible_label(ap_root, "mybot-abcd"));
         CHECK(!find_visible_label(ap_root, "http://192.168.4.1"));
         check_visible_labels(ap_root);
@@ -286,6 +328,7 @@ int main(void) {
         CHECK(find_visible_label(ap_root, "Back"));
 #endif
         rv1126b_renderer_settings(MYBOT_SETTINGS_CLOSED);
+        status.settings.wifi_retry = false;
         status.wifi_failed = false;
         rv1126b_renderer_update(&provisioning, &status, now += 100);
         rv1126b_renderer_step(now += 500);

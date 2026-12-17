@@ -47,11 +47,11 @@ static void check_settings(void) {
     click(&input, 596, 44, 100);
     CHECK(input.page == MYBOT_SETTINGS_MENU && input.page_changed);
     CHECK(!rv1126b_touch_wifi_requested(&input));
-    click(&input, 200, 270, 1000);
+    click(&input, 400, 270, 1000);
     CHECK(input.page == MYBOT_SETTINGS_CONFIRM_POWEROFF && !input.poweroff_pending);
     click(&input, 200, 330, 2000);
     CHECK(input.page == MYBOT_SETTINGS_MENU && !input.poweroff_pending);
-    click(&input, 200, 270, 3000);
+    click(&input, 400, 270, 3000);
     click(&input, 400, 330, 4000);
     CHECK(input.page == MYBOT_SETTINGS_POWERING_OFF && input.poweroff_pending);
     input.poweroff_pending = false;
@@ -61,7 +61,14 @@ static void check_settings(void) {
     mybot_settings_rect_t back = mybot_settings_bounds(MYBOT_SETTINGS_BACK);
     click(&input, back.x + back.width / 2, back.y + back.height / 2, 6000);
     CHECK(input.page == MYBOT_SETTINGS_MENU);
-    click(&input, 200, 180, 7000);
+    click(&input, 200, 270, 7000);
+    CHECK(input.page == MYBOT_SETTINGS_CONFIRM_WIFI && !rv1126b_touch_wifi_requested(&input));
+    click(&input, 200, 270, 7200);
+    CHECK(input.page == MYBOT_SETTINGS_CONFIRM_WIFI && !rv1126b_touch_wifi_requested(&input));
+    click(&input, 200, 330, 7400);
+    CHECK(input.page == MYBOT_SETTINGS_MENU);
+    click(&input, 200, 270, 7600);
+    click(&input, 400, 330, 7800);
     CHECK(input.page == MYBOT_SETTINGS_CLOSED);
     CHECK(rv1126b_touch_wifi_requested(&input));
     CHECK(!rv1126b_touch_wifi_requested(&input));
@@ -93,6 +100,46 @@ static void check_settings(void) {
     CHECK(!touch(&input, EV_KEY, BTN_TOUCH, 0, 21100, &event));
     CHECK(touch(&input, EV_SYN, SYN_REPORT, 0, 21100, &event));
     CHECK(event == MYBOT_KEY_EVENT_CONVERSATION_START && input.page == MYBOT_SETTINGS_CLOSED);
+}
+
+static void check_dynamic_controls(void) {
+    rv1126b_touch_t input = {.page = MYBOT_SETTINGS_MENU};
+    rv1126b_touch_configure(&input, 0, 639, 0, 479, 0);
+    click(&input, 200, 180, 100);
+    CHECK(input.action == MYBOT_SETTING_NONE && input.page == MYBOT_SETTINGS_MENU);
+    mybot_settings_status_t settings = {
+        .motion_available = true, .charge_available = true, .pending = true, .wifi_busy = true};
+    rv1126b_touch_settings_status(&input, &settings);
+    click(&input, 200, 180, 300);
+    click(&input, 400, 180, 500);
+    click(&input, 200, 270, 700);
+    CHECK(input.action == MYBOT_SETTING_NONE && input.page == MYBOT_SETTINGS_MENU);
+    settings.pending = false;
+    settings.save_failed = true;
+    rv1126b_touch_settings_status(&input, &settings);
+    click(&input, 300, 420, 900);
+    CHECK(input.action == MYBOT_SETTING_RETRY_SAVE);
+    input.action = MYBOT_SETTING_NONE;
+    mybot_key_event_t event;
+    CHECK(!touch(&input, EV_ABS, ABS_X, 200, 1100, &event));
+    CHECK(!touch(&input, EV_ABS, ABS_Y, 180, 1100, &event));
+    CHECK(!touch(&input, EV_KEY, BTN_TOUCH, 1, 1100, &event));
+    CHECK(!touch(&input, EV_SYN, SYN_REPORT, 0, 1100, &event));
+    settings.motion_enabled = true;
+    rv1126b_touch_settings_status(&input, &settings);
+    CHECK(!touch(&input, EV_KEY, BTN_TOUCH, 0, 1200, &event));
+    CHECK(!touch(&input, EV_SYN, SYN_REPORT, 0, 1200, &event));
+    CHECK(input.action == MYBOT_SETTING_NONE);
+    rv1126b_touch_settings_page(&input, MYBOT_SETTINGS_CLOSED);
+    settings.wifi_cancellable = true;
+    rv1126b_touch_settings_status(&input, &settings);
+    click(&input, 300, 440, 1300);
+    CHECK(input.action == MYBOT_SETTING_CANCEL_WIFI && !rv1126b_touch_wifi_requested(&input));
+    settings.wifi_cancellable = settings.wifi_busy = false;
+    settings.wifi_retry = true;
+    rv1126b_touch_settings_status(&input, &settings);
+    click(&input, 300, 440, 1500);
+    CHECK(rv1126b_touch_wifi_requested(&input));
 }
 
 static void check_multitouch(void) {
@@ -186,7 +233,9 @@ static void check_ignored_holds(void) {
     CHECK(!touch(&input, EV_SYN, SYN_REPORT, 0, 5000, &event));
     CHECK(!rv1126b_touch_wifi_requested(&input));
     CHECK(input.page == MYBOT_SETTINGS_MENU);
-    click(&input, 200, 180, 6000);
+    click(&input, 200, 270, 6000);
+    CHECK(input.page == MYBOT_SETTINGS_CONFIRM_WIFI && !rv1126b_touch_wifi_requested(&input));
+    click(&input, 400, 330, 6200);
     CHECK(rv1126b_touch_wifi_requested(&input));
     CHECK(!rv1126b_touch_wifi_requested(&input));
 }
@@ -194,6 +243,7 @@ static void check_ignored_holds(void) {
 int main(void) {
     check_positions();
     check_settings();
+    check_dynamic_controls();
     check_multitouch();
     check_ignored_holds();
     mybot_key_event_t event;

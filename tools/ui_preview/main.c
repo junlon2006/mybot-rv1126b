@@ -58,6 +58,9 @@ typedef struct {
     mybot_settings_page_t settings;
 } manual_scene_t;
 
+static const mybot_settings_status_t default_settings = {
+    .motion_available = true, .charge_available = true, .motion_enabled = true};
+
 static int render_manual(const char *directory) {
     /* Synthetic examples only: no device identities, credentials or events. */
     static const manual_scene_t scenes[] = {
@@ -83,6 +86,14 @@ static int render_manual(const char *directory) {
          MYBOT_DISPLAY_CLOCK_INACTIVE, MYBOT_LCD_INDICATOR_SPEAKING, MYBOT_SETTINGS_CLOSED},
         {"settings-menu", MYBOT_LCD_SCREEN_READY, "ready", NULL, MYBOT_DISPLAY_CLOCK_INACTIVE, 0,
          MYBOT_SETTINGS_MENU},
+        {"settings-save-error", MYBOT_LCD_SCREEN_READY, "ready", NULL, MYBOT_DISPLAY_CLOCK_INACTIVE,
+         0, MYBOT_SETTINGS_MENU},
+        {"settings-wifi-confirm", MYBOT_LCD_SCREEN_READY, "ready", NULL,
+         MYBOT_DISPLAY_CLOCK_INACTIVE, 0, MYBOT_SETTINGS_CONFIRM_WIFI},
+        {"wifi-cancel", MYBOT_LCD_SCREEN_WIFI_PROVISIONING, "waiting_network", "mybot-a1b2",
+         MYBOT_DISPLAY_CLOCK_INACTIVE, 0, MYBOT_SETTINGS_CLOSED},
+        {"wifi-retry", MYBOT_LCD_SCREEN_WIFI_PROVISIONING, "waiting_network", NULL,
+         MYBOT_DISPLAY_CLOCK_INACTIVE, 0, MYBOT_SETTINGS_CLOSED},
         {"settings-confirm", MYBOT_LCD_SCREEN_READY, "ready", NULL, MYBOT_DISPLAY_CLOCK_INACTIVE, 0,
          MYBOT_SETTINGS_CONFIRM_POWEROFF},
         {"settings-reset-confirm", MYBOT_LCD_SCREEN_READY, "ready", NULL,
@@ -99,6 +110,10 @@ static int render_manual(const char *directory) {
         if (rv1126b_renderer_create(NULL, NULL, 1) < 0)
             return 1;
         mybot_display_runtime_status_t status = {0};
+        status.settings = default_settings;
+        status.settings.wifi_cancellable = !strcmp(scene->name, "wifi-cancel");
+        status.settings.wifi_retry = status.wifi_failed = !strcmp(scene->name, "wifi-retry");
+        status.settings.save_failed = !strcmp(scene->name, "settings-save-error");
         mybot_lcd_content_t content = {scene->screen, "000042", scene->indicators};
         snprintf(status.state, sizeof(status.state), "%s", scene->state);
         if (scene->ssid)
@@ -168,20 +183,47 @@ int main(int argc, char **argv) {
     rv1126b_renderer_step(now += 1000);
     if (!failed)
         failed = save(argv[1], "physical-270", 270) < 0;
-    const char *settings_names[] = {
-        "settings-menu",          "settings-confirm",   "settings-powering-off", "settings-error",
-        "settings-reset-confirm", "settings-resetting", "settings-reset-error"};
+    status.settings = default_settings;
+    rv1126b_renderer_update(&ready, &status, now);
+    const char *settings_names[] = {"settings-menu",         "settings-confirm",
+                                    "settings-powering-off", "settings-error",
+                                    "settings-wifi-confirm", "settings-reset-confirm",
+                                    "settings-resetting",    "settings-reset-error"};
     for (int page = MYBOT_SETTINGS_MENU; page <= MYBOT_SETTINGS_RESET_ERROR && !failed; ++page) {
         rv1126b_renderer_settings((mybot_settings_page_t)page);
         rv1126b_renderer_step(now += 1000);
         failed = save(argv[1], settings_names[page - 1], 0) < 0;
+    }
+    for (int i = 0; i < 2 && !failed; ++i) {
+        status.settings.pending = i == 0;
+        status.settings.save_failed = i == 1;
+        status.settings.motion_enabled = false;
+        status.settings.charge_enabled = true;
+        rv1126b_renderer_update(&ready, &status, now);
+        rv1126b_renderer_settings(MYBOT_SETTINGS_MENU);
+        rv1126b_renderer_step(now += 1000);
+        failed = save(argv[1], i ? "settings-save-error" : "settings-saving", 0) < 0;
+    }
+    const mybot_lcd_content_t setup = {MYBOT_LCD_SCREEN_WIFI_PROVISIONING, {0}, 0};
+    rv1126b_renderer_expression(-1);
+    rv1126b_renderer_settings(MYBOT_SETTINGS_CLOSED);
+    for (int i = 0; i < 2 && !failed; ++i) {
+        status =
+            (mybot_display_runtime_status_t){.state = "waiting_network", .wifi_failed = i == 1};
+        if (!i)
+            strcpy(status.provisioning_ssid, "mybot-a1b2");
+        status.settings.wifi_cancellable = !i;
+        status.settings.wifi_retry = i == 1;
+        rv1126b_renderer_update(&setup, &status, now);
+        rv1126b_renderer_step(now += 1000);
+        failed = save(argv[1], i ? "wifi-retry" : "wifi-cancel", 0) < 0;
     }
     rv1126b_renderer_destroy();
     if (failed)
         perror("preview");
     else
         printf(
-            "Rendered 10 workflow pages, 23 expressions, 7 settings pages and orientation to %s\n",
+            "Rendered 12 workflow pages, 23 expressions, 10 settings pages and orientation to %s\n",
             argv[1]);
     return failed ? 1 : 0;
 }

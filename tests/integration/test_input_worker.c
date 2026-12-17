@@ -117,6 +117,10 @@ mybot_state_t mybot_get_state(void) {
     return MYBOT_STATE_READY;
 }
 
+void rv1126b_ui_settings_status(const mybot_settings_status_t *status) {
+    CHECK(status);
+}
+
 void rv1126b_ui_settings(mybot_settings_page_t page) {
     (void)page;
 }
@@ -230,11 +234,22 @@ static void check_retained_mt_axes(void) {
     CHECK(settings_page() == MYBOT_SETTINGS_CLOSED);
     touch_contact(&context, &source, descriptors[1], 3, 596, 44, false, false);
     CHECK(settings_page() == MYBOT_SETTINGS_MENU);
-    touch_contact(&context, &source, descriptors[1], 4, 200, 270, true, true);
+    const mybot_settings_status_t settings = {
+        .motion_available = true, .motion_enabled = true, .charge_available = true};
+    rv1126b_input_settings_status(&settings);
+    touch_contact(&context, &source, descriptors[1], 31, 200, 180, true, true);
+    CHECK(settings_page() == MYBOT_SETTINGS_MENU &&
+          rv1126b_key_setting_action() == MYBOT_SETTING_DISABLE_MOTION);
+    CHECK(rv1126b_key_setting_action() == MYBOT_SETTING_NONE);
+    touch_contact(&context, &source, descriptors[1], 32, 400, 180, true, false);
+    CHECK(rv1126b_key_setting_action() == MYBOT_SETTING_ENABLE_CHARGE);
+    touch_contact(&context, &source, descriptors[1], 4, 400, 270, true, true);
     CHECK(settings_page() == MYBOT_SETTINGS_CONFIRM_POWEROFF);
-    touch_contact(&context, &source, descriptors[1], 5, 200, 330, false, true);
+    touch_contact(&context, &source, descriptors[1], 5, 200, 330, true, true);
     CHECK(settings_page() == MYBOT_SETTINGS_MENU && !rv1126b_key_poweroff_requested());
-    touch_contact(&context, &source, descriptors[1], 6, 200, 180, false, true);
+    touch_contact(&context, &source, descriptors[1], 6, 200, 270, false, true);
+    CHECK(settings_page() == MYBOT_SETTINGS_CONFIRM_WIFI && !rv1126b_key_wifi_requested());
+    touch_contact(&context, &source, descriptors[1], 60, 400, 330, true, true);
     CHECK(settings_page() == MYBOT_SETTINGS_CLOSED);
     CHECK(rv1126b_key_wifi_requested() && !rv1126b_key_wifi_requested());
     touch_contact(&context, &source, descriptors[1], 7, 640, 180, true, false);
@@ -413,7 +428,9 @@ static void settings_wifi(input_context_t *reader) {
     rv1126b_touch_configure(&reader->touch_state, 0, 639, 0, 479, 0);
     touch_contact(reader, &source, descriptors[1], 100, 596, 44, true, true);
     CHECK(settings_page() == MYBOT_SETTINGS_MENU && !rv1126b_key_wifi_requested());
-    touch_contact(reader, &source, descriptors[1], 101, 200, 180, true, true);
+    touch_contact(reader, &source, descriptors[1], 101, 200, 270, true, true);
+    CHECK(settings_page() == MYBOT_SETTINGS_CONFIRM_WIFI && !rv1126b_key_wifi_requested());
+    touch_contact(reader, &source, descriptors[1], 102, 400, 330, true, true);
     CHECK(settings_page() == MYBOT_SETTINGS_CLOSED);
     CHECK(rv1126b_key_wifi_requested() && !rv1126b_key_wifi_requested());
     close(descriptors[0]);

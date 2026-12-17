@@ -1236,7 +1236,7 @@
   ],
   "generated_fonts": {
     "manifest": "src/ui/fonts/sources.json",
-    "manifest_sha256": "d0d03d7640c0a8994867eb9e27e5fb7642e76d48f91e5877742cf8f9147548e0",
+    "manifest_sha256": "d9c8651a597be008b8364cb9005d69ffa3648ffa50ee3075d6ded5c254d949ce",
     "inputs": {
       "DejaVuSansMono-Bold.ttf": {
         "url": "https://cdn.jsdelivr.net/gh/matplotlib/matplotlib@v3.8.2/lib/matplotlib/mpl-data/fonts/ttf/DejaVuSansMono-Bold.ttf",
@@ -1252,11 +1252,11 @@
       }
     },
     "generator": "scripts/generate-ui-fonts.py",
-    "generator_sha256": "1a5393ded093de10110453d9cb16f1614def990471ea31ef20c2f5fda6a4d69c",
+    "generator_sha256": "d011ad3bd27d269fab13ebb7a999261987ddc7d5072f6f1da626665cac5e51de",
     "pillow_version": "10.2.0",
     "freetype_version": "2.13.2",
     "outputs": {
-      "src/ui/fonts/generated/lvgl_fonts.c": "0de1750a295bae17f784f276984acd480a06ced9d89546fa83e2545a0173e55b",
+      "src/ui/fonts/generated/lvgl_fonts.c": "739645a27be5e0c900fb8814567aa49f992fdc90104598dbc2a052395f5cdc56",
       "src/ui/fonts/generated/pair_font.c": "879e3ce6b590b612f8ecc326508678cfbe9747e6f5c606fb10eba6ac53e5747b",
       "src/ui/fonts/generated/pixel_fonts.c": "20122d9384ffebde5f0e412adc2ecc97e33fe56fb932dc39b6de4164b6ba9d35"
     }

@@ -50,6 +50,8 @@ static pthread_mutex_t s_page_lock = PTHREAD_MUTEX_INITIALIZER;
 static input_context_t *s_context;
 static input_attachment_t *s_attachment;
 static mybot_settings_page_t s_page;
+static mybot_settings_status_t s_settings;
+static mybot_setting_action_t s_action;
 static int s_exit_requested;
 static int s_wifi_requested;
 static int s_poweroff_requested;
@@ -218,6 +220,23 @@ void rv1126b_input_settings_page(mybot_settings_page_t page) {
     pthread_mutex_unlock(&s_page_lock);
 }
 
+void rv1126b_input_settings_status(const mybot_settings_status_t *status) {
+    if (!status)
+        return;
+    pthread_mutex_lock(&s_page_lock);
+    s_settings = *status;
+    rv1126b_ui_settings_status(status);
+    pthread_mutex_unlock(&s_page_lock);
+}
+
+mybot_setting_action_t rv1126b_key_setting_action(void) {
+    pthread_mutex_lock(&s_page_lock);
+    mybot_setting_action_t action = s_action;
+    s_action = MYBOT_SETTING_NONE;
+    pthread_mutex_unlock(&s_page_lock);
+    return action;
+}
+
 static mybot_settings_page_t settings_page(void) {
     pthread_mutex_lock(&s_page_lock);
     mybot_settings_page_t page = s_page;
@@ -227,6 +246,11 @@ static mybot_settings_page_t settings_page(void) {
 
 /* Caller owns s_page_lock; all UI changes and hit testing share one ordering. */
 static void publish_touch(input_context_t *ctx) {
+    if (ctx->touch_state.action != MYBOT_SETTING_NONE) {
+        if (s_action == MYBOT_SETTING_NONE)
+            s_action = ctx->touch_state.action;
+        ctx->touch_state.action = MYBOT_SETTING_NONE;
+    }
     if (ctx->touch_state.page_changed) {
         ctx->touch_state.page_changed = false;
         s_page = ctx->touch_state.page;
@@ -278,8 +302,9 @@ static void back_key(void) {
     mybot_settings_page_t page = settings_page();
     if (page == MYBOT_SETTINGS_MENU)
         rv1126b_input_settings_page(MYBOT_SETTINGS_CLOSED);
-    else if (page == MYBOT_SETTINGS_CONFIRM_POWEROFF || page == MYBOT_SETTINGS_POWEROFF_ERROR ||
-             page == MYBOT_SETTINGS_CONFIRM_RESET || page == MYBOT_SETTINGS_RESET_ERROR)
+    else if (page == MYBOT_SETTINGS_CONFIRM_WIFI || page == MYBOT_SETTINGS_CONFIRM_POWEROFF ||
+             page == MYBOT_SETTINGS_POWEROFF_ERROR || page == MYBOT_SETTINGS_CONFIRM_RESET ||
+             page == MYBOT_SETTINGS_RESET_ERROR)
         rv1126b_input_settings_page(MYBOT_SETTINGS_MENU);
 }
 
@@ -302,6 +327,7 @@ static int drain_input(input_context_t *ctx, input_source_t *source, bool touch)
             mybot_key_event_t event;
             pthread_mutex_lock(&s_page_lock);
             rv1126b_touch_settings_page(&ctx->touch_state, s_page);
+            rv1126b_touch_settings_status(&ctx->touch_state, &s_settings);
             bool resync =
                 ctx->touch_state.dropped && input.type == EV_SYN && input.code == SYN_REPORT;
             int ready = rv1126b_touch_event(&ctx->touch_state, input.type, input.code, input.value,
@@ -477,6 +503,10 @@ int rv1126b_input_start(const rv1126b_platform_config_t *config, unsigned rotati
     __atomic_store_n(&s_wifi_requested, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_poweroff_requested, 0, __ATOMIC_RELEASE);
     __atomic_store_n(&s_reset_requested, 0, __ATOMIC_RELEASE);
+    pthread_mutex_lock(&s_page_lock);
+    s_settings = (mybot_settings_status_t){0};
+    s_action = MYBOT_SETTING_NONE;
+    pthread_mutex_unlock(&s_page_lock);
     rv1126b_input_settings_page(MYBOT_SETTINGS_CLOSED);
     if (pthread_create(&ctx->thread, NULL, input_worker, ctx) != 0) {
         close_context(ctx);

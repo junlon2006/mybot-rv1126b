@@ -118,6 +118,8 @@ def main():
             metadata['fonts']['SourceHanSansSC-Normal.otf']['sha256'])
     text += header + subset(args.font_dir / 'SourceHanSansSC-Normal.otf', 40,
                             metadata['ui_codepoints'], 'mybot_lvgl_font_40', 52, 14)
+    text += subset(args.font_dir / 'SourceHanSansSC-Normal.otf', 28,
+                   metadata['settings_codepoints'], 'mybot_settings_font_28', 38, 10)
     outputs[ROOT / 'src/ui/fonts/generated/lvgl_fonts.c'] = text
     pair = ('/* SPDX-License-Identifier: OFL-1.1 */\n'
             '/* Renamed MyBot Pair Code subset of Montserrat Medium.\n'

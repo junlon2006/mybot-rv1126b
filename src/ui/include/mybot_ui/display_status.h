@@ -3,6 +3,7 @@
 #define MYBOT_UI_DISPLAY_STATUS_H_
 
 #include <stdbool.h>
+#include <mybot_ui/settings.h>
 
 #define MYBOT_DISPLAY_STATE_CAPACITY 32
 
@@ -20,6 +21,7 @@ typedef struct {
     bool wifi_failed;
     /* Product startup gate; readiness does not assert NTP synchronization. */
     mybot_display_clock_state_t clock_state;
+    mybot_settings_status_t settings;
 } mybot_display_runtime_status_t;
 
 #endif /* MYBOT_UI_DISPLAY_STATUS_H_ */

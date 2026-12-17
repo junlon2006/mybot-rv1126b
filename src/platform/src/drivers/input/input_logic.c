@@ -85,12 +85,22 @@ void rv1126b_touch_settings_page(rv1126b_touch_t *touch, mybot_settings_page_t p
         touch->blocked = true;
 }
 
-static int hit_control(mybot_settings_page_t page, int x, int y) {
-    const mybot_settings_controls_t *controls = mybot_settings_controls(page);
+void rv1126b_touch_settings_status(rv1126b_touch_t *touch, const mybot_settings_status_t *status) {
+    if (memcmp(&touch->settings, status, sizeof(*status))) {
+        /* A release must never select a different action than the one pressed. */
+        if (touch->down && touch->settings_owned)
+            touch->blocked = true;
+        touch->settings = *status;
+    }
+}
+
+static int hit_control(const rv1126b_touch_t *touch, int x, int y) {
+    const mybot_settings_controls_t *controls = mybot_settings_controls(touch->page);
     if (controls) {
         for (unsigned int i = 0; i < controls->count; ++i) {
             mybot_settings_control_t control = controls->controls[i];
-            if (mybot_settings_contains(control, x, y))
+            if (mybot_settings_visible(control, &touch->settings) &&
+                mybot_settings_contains(control, x, y))
                 return control;
         }
     }
@@ -99,21 +109,45 @@ static int hit_control(mybot_settings_page_t page, int x, int y) {
 
 static void settings_click(rv1126b_touch_t *touch, int control) {
     mybot_settings_page_t page = touch->page;
+    if (control >= 0 &&
+        !mybot_settings_enabled((mybot_settings_control_t)control, &touch->settings))
+        return;
     switch (page) {
     case MYBOT_SETTINGS_CLOSED:
         if (control == MYBOT_SETTINGS_GEAR)
             page = MYBOT_SETTINGS_MENU;
+        else if (control == MYBOT_SETTINGS_WIFI_ACTION) {
+            if (touch->settings.wifi_cancellable)
+                touch->action = MYBOT_SETTING_CANCEL_WIFI;
+            else if (touch->settings.wifi_retry)
+                touch->wifi_pending = true;
+        }
         break;
     case MYBOT_SETTINGS_MENU:
-        if (control == MYBOT_SETTINGS_WIFI) {
-            touch->wifi_pending = true;
-            page = MYBOT_SETTINGS_CLOSED;
+        if (control == MYBOT_SETTINGS_MOTION) {
+            touch->action = touch->settings.motion_enabled ? MYBOT_SETTING_DISABLE_MOTION
+                                                           : MYBOT_SETTING_ENABLE_MOTION;
+        } else if (control == MYBOT_SETTINGS_CHARGE) {
+            touch->action = touch->settings.charge_enabled ? MYBOT_SETTING_DISABLE_CHARGE
+                                                           : MYBOT_SETTING_ENABLE_CHARGE;
+        } else if (control == MYBOT_SETTINGS_STATUS) {
+            touch->action = MYBOT_SETTING_RETRY_SAVE;
+        } else if (control == MYBOT_SETTINGS_WIFI) {
+            page = MYBOT_SETTINGS_CONFIRM_WIFI;
         } else if (control == MYBOT_SETTINGS_POWEROFF) {
             page = MYBOT_SETTINGS_CONFIRM_POWEROFF;
         } else if (control == MYBOT_SETTINGS_FACTORY_RESET) {
             page = MYBOT_SETTINGS_CONFIRM_RESET;
         } else {
             page = MYBOT_SETTINGS_CLOSED;
+        }
+        break;
+    case MYBOT_SETTINGS_CONFIRM_WIFI:
+        if (control == MYBOT_SETTINGS_WIFI_CONFIRM) {
+            touch->wifi_pending = true;
+            page = MYBOT_SETTINGS_CLOSED;
+        } else if (control == MYBOT_SETTINGS_CANCEL) {
+            page = MYBOT_SETTINGS_MENU;
         }
         break;
     case MYBOT_SETTINGS_CONFIRM_POWEROFF:
@@ -176,6 +210,7 @@ static void reset_after_drop(rv1126b_touch_t *touch) {
     rv1126b_touch_configure(touch, saved.min_x, saved.max_x, saved.min_y, saved.max_y,
                             saved.rotation);
     touch->page = saved.page;
+    touch->settings = saved.settings;
     touch->dropped = true;
     touch->await_release = true;
 }
@@ -260,9 +295,9 @@ int rv1126b_touch_event(rv1126b_touch_t *touch, unsigned type, unsigned code, in
                     touch->contact_slot = i;
                     break;
                 }
-            touch->pressed_control = located ? hit_control(touch->page, x, y) : -1;
-            touch->settings_owned = touch->page != MYBOT_SETTINGS_CLOSED ||
-                                    touch->pressed_control == MYBOT_SETTINGS_GEAR;
+            touch->pressed_control = located ? hit_control(touch, x, y) : -1;
+            touch->settings_owned =
+                touch->page != MYBOT_SETTINGS_CLOSED || touch->pressed_control >= 0;
             if (touch->settings_owned && !located)
                 touch->blocked = true;
         }
@@ -281,7 +316,7 @@ int rv1126b_touch_event(rv1126b_touch_t *touch, unsigned type, unsigned code, in
             return 0;
         if (touch->settings_owned) {
             if (duration >= 50 && duration < 1000 && located &&
-                hit_control(touch->page, x, y) == touch->pressed_control)
+                hit_control(touch, x, y) == touch->pressed_control)
                 settings_click(touch, touch->pressed_control);
             return 0;
         }

@@ -580,6 +580,8 @@ void mybot_pixel_glasses_update(const mybot_lcd_content_t *content, const char *
         }
         copied_status.in_conversation = status->in_conversation;
         copied_status.wifi_failed = status->wifi_failed;
+        copied_status.settings.wifi_retry =
+            status->settings.wifi_retry && !status->settings.wifi_disabled;
         if (status->clock_state == MYBOT_DISPLAY_CLOCK_WAITING ||
             status->clock_state == MYBOT_DISPLAY_CLOCK_FAILED)
             copied_status.clock_state = status->clock_state;
@@ -603,6 +605,7 @@ void mybot_pixel_glasses_update(const mybot_lcd_content_t *content, const char *
         std::strcmp(normalized.pair_code, s_view->previous.pair_code) != 0 ||
         std::strcmp(copied_ssid, s_view->provisioning_ssid) != 0 ||
         copied_status.wifi_failed != s_view->runtime_status.wifi_failed ||
+        copied_status.settings.wifi_retry != s_view->runtime_status.settings.wifi_retry ||
         copied_status.clock_state != s_view->runtime_status.clock_state;
     const bool status_changed =
         !s_view->has_content || normalized.indicators != s_view->previous.indicators ||
@@ -617,9 +620,13 @@ void mybot_pixel_glasses_update(const mybot_lcd_content_t *content, const char *
      * restart either expression clock. Guidance still replaces a visible face. */
     if (workflow_changed && copied_status.wifi_failed) {
 #if CONFIG_MYBOT_LANGUAGE_ZH_CN
-        show_guide({"配网失败", "请在设置中重试", kError});
+        show_guide(
+            {"配网失败", copied_status.settings.wifi_retry ? "请重试" : "请在设置中重试", kError});
 #else
-        show_guide({"Wi-Fi setup failed", "Open settings to retry", kError});
+        show_guide(
+            {"Wi-Fi setup failed",
+             copied_status.settings.wifi_retry ? "Please try again" : "Open settings to retry",
+             kError});
 #endif
         set_text(s_view->detail, "");
         set_hidden(s_view->detail, true);
